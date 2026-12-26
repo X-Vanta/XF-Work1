@@ -24,7 +24,7 @@ async function stream(service: AiService, reply: FastifyReply, input: ChatReques
     'X-Accel-Buffering': 'no', Connection: 'keep-alive' })
   raw.flushHeaders?.()
   const heartbeat = setInterval(() => { if (!raw.destroyed) raw.write(': keepalive\n\n') }, 8000)
-  const timeout = setTimeout(() => controller.abort(), 22000)
+  const timeout = setTimeout(() => controller.abort(), 40000)
   const emit: Emit = ({ event, data }) => {
     if (!raw.destroyed && !disconnected) raw.write('event: ' + event + '\ndata: ' + JSON.stringify(safeData(data, key)) + '\n\n')
   }

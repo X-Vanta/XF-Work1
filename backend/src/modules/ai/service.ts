@@ -83,7 +83,7 @@ export class AiService {
   private async invoke(log: Log, input: LlmInput, signal: AbortSignal, filter: StreamFilter) {
     const controller = new AbortController()
     const active = AbortSignal.any([signal, controller.signal])
-    const firstToken = setTimeout(() => controller.abort(), 12000)
+    const firstToken = setTimeout(() => controller.abort(), 20000)
     try {
       const work = log.kind === 'voice' ? this.llm.complete(input, active) : this.llm.stream(input, active, text => {
         clearTimeout(firstToken)
@@ -101,7 +101,7 @@ export class AiService {
         emit({ event: 'delta', data: { text } })
       }, config.apiKey)
       const correction = attempt ? '\n上一次为空或含违禁词' + log.filtered.join('、') + '。请只写食材、做法和口感。' : ''
-      await this.invoke(log, { ...config, max_tokens: 120, temperature: 0.5,
+      await this.invoke(log, { ...config, max_tokens: 600, temperature: 0.5,
         messages: [{ role: 'system', content: descriptionPrompt }, { role: 'user', content: prompt + correction }] }, signal, filter)
       filter.flush()
       if (log.response.text) return
@@ -137,7 +137,7 @@ export class AiService {
       const canCall = round < 3 && !final
       const filter = new StreamFilter(this.words, input.mode, log, canCall ? s => staged.push(s) : send, config.apiKey, order.totalYuan)
       const answer = await this.invoke(log, { ...config, messages: [...messages], tools: canCall ? tools : undefined,
-        max_tokens: elder ? 260 : 450, temperature: elder ? 0.25 : config.temperature }, signal, filter)
+        max_tokens: elder ? 1200 : 2000, temperature: elder ? 0.25 : config.temperature }, signal, filter)
       if (!answer.calls.length) {
         if (!voice) {
           if (!answer.content.trim() && !res.items.length && !res.patch.length && !res.checkout) throw new ModelError()

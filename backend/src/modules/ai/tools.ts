@@ -165,7 +165,12 @@ export class Ordering {
       return { ok: true, patch: [patch], ...this.totals() }
     }
     const dishes = await menu(this.db)
-    if (name === 'get_menu') return { ok: true, dishes: dishes.filter(d => !args.category || args.category === d.category).map(project) }
+    if (name === 'get_menu') {
+      const category = typeof args.category === 'string' ? args.category.trim() : ''
+      const known = dishes.some(d => d.category === category)
+      // 模型偶尔会传“全部”“不限”等不存在的分类，按全量菜单返回，避免误判为菜单为空
+      return { ok: true, dishes: dishes.filter(d => !category || !known || d.category === category).map(project) }
+    }
     const add = name === 'add_to_cart'
     if (!add && name !== 'recommend_dishes') return fail('工具不可用')
     if (add && /(?:不要|不用|别|先不)(?:帮我)?(?:加入购物车|加菜|加上|下单)|(?:推荐|怎么样|多少钱|有什么|吃什么|介绍|好吃吗|能吃吗|有多辣|是什么)/.test(this.input.message) &&

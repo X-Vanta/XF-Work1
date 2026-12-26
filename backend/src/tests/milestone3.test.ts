@@ -358,16 +358,16 @@ it('真实 HTTP 断开中止上游，写 aborted 日志', async () => {
   await vi.waitFor(() => expect(logs[0]?.status).toBe('aborted'))
   expect(spy.mock.calls[0][1].aborted).toBe(true)
 })
-it('22 秒总超时停止计费，保活与错误收尾', async () => {
+it('40 秒总超时停止计费，保活与错误收尾', async () => {
   const spy = hang()
   const start = Date.now()
   const r = await chat('看菜单')
-  expect(Date.now() - start).toBeGreaterThanOrEqual(21900)
-  expect(r.keepalives).toBe(2)
+  expect(Date.now() - start).toBeGreaterThanOrEqual(39900)
+  expect(r.keepalives).toBe(4)
   expect(spy.mock.calls[0][1].aborted).toBe(true)
   expect(r.log.status).toBe('error')
   expect(r.frames.at(-1)).toMatchObject({ event: 'error', data: { code: 'LLM_TIMEOUT' } })
-}, 30000)
+}, 50000)
 
 it('语音识别超时返回 504，理解超时保留原文', async () => {
   transcribe.mockImplementationOnce(() => new Promise(() => {}))

@@ -54,8 +54,8 @@ export class StreamFilter {
       return
     }
     const beforeAmount = text
-    text = text.replace(amount, (_, prefix: string) => this.mode === 'standard' && this.totalYuan && !/单价|售价/.test(prefix)
-      ? prefix + this.totalYuan + '元' : '')
+    text = text.replace(amount, (_, prefix: string) => this.mode === 'standard' && this.totalYuan &&
+      /(?:总价|合计|共计|总共|一共|共|总计|只要|需要)/.test(prefix) ? prefix + this.totalYuan + '元' : '')
     if (text !== beforeAmount && !/[\p{L}\d]/u.test(text)) return
     if (!text.trim() || (!this.length && !/[\p{L}\d]/u.test(text))) return
     if (this.mode === 'elder') {

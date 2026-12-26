@@ -169,7 +169,7 @@ async function send(q: string, spoken = false, retried = false) {
   timeout = window.setTimeout(() => {
     timedOut = true
     stop()
-  }, 25000)
+  }, 40000)
   const words = bus.words()
   try {
     for await (const part of bus.chat(s.chatInput(q), signal)) {

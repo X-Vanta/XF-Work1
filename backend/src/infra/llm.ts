@@ -42,15 +42,25 @@ export class OpenAiClient implements LlmClient {
     delta?: (text: string) => void): Promise<Completion> {
     try {
       const url = baseUrl.replace(/\/+$/, '').replace(/\/chat\/completions$/, '') + '/chat/completions'
-      const send = (usage: boolean) => this.http(url, {
+      const send = (usage: boolean, effort: boolean) => this.http(url, {
         method: 'POST', signal, redirect: 'error',
         headers: { 'Content-Type': 'application/json', ...(apiKey && { Authorization: 'Bearer ' + apiKey }) },
-        body: JSON.stringify({ ...params, stream: !!delta, stream_options: usage ? { include_usage: true } : undefined }),
+        body: JSON.stringify({ ...params, ...(effort ? { reasoning_effort: 'low' } : {}), stream: !!delta,
+          stream_options: usage ? { include_usage: true } : undefined }),
       })
-      let res = await send(!!delta)
-      if (res.status === 400 && delta) {
-        const reason = await res.text()
-        if (/stream_options|include_usage/i.test(reason) && /unsupported|not supported|does not support|unknown|unrecognized|unexpected|not allowed|extra|不支持|未知/i.test(reason)) res = await send(false)
+      const unsupported = /unsupported|not supported|does not support|unknown|unrecognized|unexpected|not allowed|extra|不支持|未知/i
+      let res = await send(!!delta, true)
+      if (res.status === 400) {
+        let reason = await res.text()
+        if (delta && /stream_options|include_usage/i.test(reason) && unsupported.test(reason)) {
+          res = await send(false, true)
+          if (res.status === 400) {
+            reason = await res.text()
+            if (/reasoning_effort/i.test(reason)) res = await send(false, false)
+          }
+        } else if (/reasoning_effort/i.test(reason)) {
+          res = await send(!!delta, false)
+        }
       }
       if (!res.ok || !res.body) {
         await res.body?.cancel()
@@ -90,6 +100,7 @@ async function parseStream(body: ReadableStream<Uint8Array>, delta: (text: strin
     const choice = frame.choices?.[0]
     if (choice?.finish_reason) finished = true
     const part = choice?.delta
+    if (part?.reasoning_content) delta('') // 推理模型的思考输出也算首 token 活动
     if (part?.content) {
       content += part.content
       delta(part.content)
