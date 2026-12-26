@@ -1,0 +1,21 @@
+{
+  "name": "@xiangkou/shared",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "exports": {
+    ".": "./index.ts",
+    "./styles/*": "./styles/*",
+    "./*": "./*.ts",
+    "./ui/*.vue": "./ui/*.vue"
+  },
+  "scripts": {
+    "typecheck": "vue-tsc --noEmit"
+  },
+  "dependencies": {
+    "socket.io-client": "^4.8.1"
+  },
+  "peerDependencies": {
+    "vue": "^3.5.22"
+  }
+}

@@ -1,0 +1,48 @@
+:root {
+  --van-primary-color: var(--cinnabar);
+  --van-danger-color: var(--cinnabar);
+  --van-success-color: var(--jade);
+  --van-text-color: var(--ink);
+  --van-text-color-2: var(--ink-2);
+  --van-text-color-3: var(--ink-3);
+  --van-background: var(--paper);
+  --van-background-2: var(--paper-raised);
+  --van-border-color: var(--line);
+  --van-active-color: var(--paper-sunken);
+  --van-font-size-md: var(--fs-body);
+  --van-font-size-lg: var(--fs-body-l);
+  --van-radius-md: var(--r-sm);
+  --van-radius-lg: var(--r-md);
+  --van-radius-max: var(--r-pill);
+
+  --van-button-default-height: var(--btn-h-md);
+  --van-button-large-height: var(--btn-h-lg);
+  --van-button-primary-background: var(--cinnabar);
+  --van-button-primary-border-color: var(--cinnabar);
+  --van-button-default-border-color: var(--line-strong);
+  --van-button-round-radius: var(--r-pill);
+
+  --van-popup-round-radius: var(--r-lg);
+  --van-popup-background: var(--paper-raised);
+  --van-overlay-background: var(--mask);
+
+  --van-toast-background: rgba(30, 28, 25, .92);
+  --van-toast-text-color: var(--paper);
+  --van-toast-radius: 12px;
+
+  --van-dialog-background: var(--paper-raised);
+  --van-dialog-radius: 16px;
+  --van-dialog-confirm-button-text-color: var(--cinnabar);
+
+  --van-sidebar-background: transparent;
+  --van-sidebar-selected-background: transparent;
+  --van-sidebar-selected-border-color: var(--cinnabar);
+  --van-sidebar-text-color: var(--ink-2);
+  --van-sidebar-selected-text-color: var(--ink);
+
+  --van-stepper-button-round-theme-color: var(--ink);
+  --van-search-content-background: var(--paper-raised);
+  --van-skeleton-paragraph-background: var(--paper-sunken);
+  --van-tag-primary-color: var(--cinnabar-soft);
+  --van-switch-on-background: var(--cinnabar);
+}

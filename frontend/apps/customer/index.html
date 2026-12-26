@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#F6F2EA" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;600&display=swap"
+      media="print"
+      onload="this.media = 'all'"
+    />
+    <title>巷口小馆</title>
+    <style>
+      /* 开屏内联关键样式：脚本下载前即可绘制，避免白屏 */
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #f6f2ea;
+      }
+      #splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 20px;
+        background: #f6f2ea;
+        color: #1e1c19;
+        font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans',
+          'Microsoft YaHei', sans-serif;
+        transition:
+          opacity 280ms cubic-bezier(0.4, 0, 1, 1),
+          transform 280ms cubic-bezier(0.4, 0, 1, 1);
+      }
+      #splash.is-leaving {
+        opacity: 0;
+        transform: scale(1.03);
+        pointer-events: none;
+      }
+      #splash .seal {
+        width: 88px;
+        height: 88px;
+        color: #b23a2b;
+        animation: splash-land 520ms cubic-bezier(0.3, 1.4, 0.5, 1) both;
+      }
+      #splash .seal text {
+        font-family: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'SimSun', serif;
+        font-weight: 600;
+        font-size: 39px;
+        fill: #fbf9f4;
+      }
+      #splash .name {
+        margin: 0;
+        font-family: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'SimSun', serif;
+        font-size: 32px;
+        font-weight: 600;
+        line-height: 1.3;
+        letter-spacing: 0.08em;
+        animation: splash-rise 400ms 120ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+      }
+      #splash .tip {
+        margin: 0;
+        font-size: 13px;
+        color: #5f5a52;
+        animation: splash-rise 400ms 200ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+      }
+      #splash .dots {
+        display: flex;
+        gap: 6px;
+      }
+      #splash .dots i {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #b23a2b;
+        opacity: 0.3;
+        animation: splash-breathe 1s ease-in-out infinite;
+      }
+      #splash .dots i:nth-child(2) {
+        animation-delay: 160ms;
+      }
+      #splash .dots i:nth-child(3) {
+        animation-delay: 320ms;
+      }
+      .elder #splash .name {
+        font-size: 40px;
+      }
+      .elder #splash .tip {
+        font-size: 17px;
+      }
+      @keyframes splash-land {
+        from {
+          opacity: 0;
+          transform: rotate(-8deg) scale(1.3);
+        }
+      }
+      @keyframes splash-rise {
+        from {
+          opacity: 0;
+          transform: translateY(6px);
+        }
+      }
+      @keyframes splash-breathe {
+        50% {
+          opacity: 1;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #splash,
+        #splash * {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="splash" role="status" aria-live="polite">
+      <svg class="seal" viewBox="0 0 96 96" aria-hidden="true">
+        <defs>
+          <filter id="splash-ink" x="-10%" y="-10%" width="120%" height="120%">
+            <feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="3" result="ink" />
+            <feDisplacementMap
+              in="SourceGraphic"
+              in2="ink"
+              scale="1.5"
+              xChannelSelector="R"
+              yChannelSelector="G"
+              result="rough"
+            />
+            <feComposite in="ink" in2="rough" operator="in" result="grain" />
+            <feComponentTransfer in="grain" result="dust">
+              <feFuncA type="linear" slope=".08" />
+            </feComponentTransfer>
+            <feMerge>
+              <feMergeNode in="rough" />
+              <feMergeNode in="dust" />
+            </feMerge>
+          </filter>
+        </defs>
+        <g filter="url(#splash-ink)">
+          <rect x="2" y="2" width="92" height="92" rx="3" fill="currentColor" stroke="currentColor" stroke-width="2" />
+          <g text-anchor="middle">
+            <text x="68" y="41">巷</text>
+            <text x="68" y="81">口</text>
+            <text x="28" y="41">小</text>
+            <text x="28" y="81">馆</text>
+          </g>
+        </g>
+      </svg>
+      <p class="name" id="splash-name">巷口小馆</p>
+      <p class="tip">正在为你准备菜单</p>
+      <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+    </div>
+    <div id="app"></div>
+    <script>
+      // 预热菜单接口：与脚本下载并行，缩短首屏等待；失败时由应用自行重新请求
+      window.__splashAt = performance.now()
+      try {
+        window.__menuWarm = fetch('/api/menu', { credentials: 'same-origin' })
+          .then(function (r) {
+            return r.ok ? r.json() : null
+          })
+          .catch(function () {
+            return null
+          })
+      } catch (e) {}
+      // 兜底：脚本异常时 6 秒后自动撤掉开屏，避免遮挡页面
+      setTimeout(function () {
+        var el = document.getElementById('splash')
+        if (el && !el.classList.contains('is-leaving')) {
+          el.classList.add('is-leaving')
+          setTimeout(function () {
+            el.remove()
+          }, 320)
+        }
+      }, 6000)
+    </script>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,39 @@
+:root {
+  --el-color-primary: #B23A2B;
+  --el-color-primary-light-3: #C9705F;
+  --el-color-primary-light-5: #D89C90;
+  --el-color-primary-light-7: #E8C6BF;
+  --el-color-primary-light-8: #EFD7D1;
+  --el-color-primary-light-9: #F3E4DF;
+  --el-color-primary-dark-2: #962F22;
+  --el-color-success: #557463;
+  --el-color-success-light-9: #E3EBE5;
+  --el-color-danger: #B23A2B;
+  --el-color-warning: #5F5A52;   /* 不引入黄色 */
+  --el-color-info: #A39C91;
+
+  --el-bg-color: #FBF9F4;
+  --el-bg-color-page: #F6F2EA;
+  --el-bg-color-overlay: #FBF9F4;
+  --el-fill-color-light: #ECE6DB;
+  --el-fill-color-lighter: #F1ECE3;
+  --el-fill-color-blank: #FBF9F4;
+
+  --el-text-color-primary: #1E1C19;
+  --el-text-color-regular: #1E1C19;
+  --el-text-color-secondary: #5F5A52;
+  --el-text-color-placeholder: #A39C91;
+
+  --el-border-color: #D4CBBC;
+  --el-border-color-light: #E6DFD3;
+  --el-border-color-lighter: #E6DFD3;
+
+  --el-border-radius-base: 10px;
+  --el-border-radius-small: 6px;
+  --el-font-family: var(--font-sans);
+  --el-box-shadow-light: 0 4px 16px rgba(30, 28, 25, .06);
+  --el-mask-color: rgba(246, 242, 234, .8);
+}
+.el-table { --el-table-header-bg-color: transparent; --el-table-row-hover-bg-color: #F1ECE3; }
+.el-table th.el-table__cell { font-weight: 500; color: var(--ink-2); }
+.el-card { --el-card-border-color: var(--line); box-shadow: none !important; }

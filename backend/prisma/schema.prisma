@@ -1,0 +1,221 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model StoreConfig {
+  id                  Int      @id @default(1)
+  name                String
+  open                Boolean
+  openTime            String
+  closeTime           String
+  notice              String
+  packFee             Int
+  baseMinutes         Int
+  minutesPerOrder     Int
+  warnMinutes         Int
+  urgentMinutes       Int
+  showAiDebug         Boolean
+  recommendationLimit Int?
+  phone               String?
+  address             String?
+  periodsJson         String?
+  automatic           Boolean?
+  noticeVisible       Boolean?
+  maxItems            Int?
+  showPeople          Boolean?
+  cookMinutes         Int?
+  stoves              Int?
+  autoPrint           String?
+  voiceService        String?
+  voiceRate           Float?
+  voiceName           String?
+  shareTitle          String?
+  shareText           String?
+  shareImage          String?
+  menuVersion         Int      @default(1)
+  kdsPinHash          String
+  kdsPinRevision      BigInt
+}
+
+model AdminUser {
+  id             Int    @id @default(1)
+  username       String @unique
+  passwordHash   String
+  tokenVersion   Int    @default(1)
+  failedAttempts Int    @default(0)
+  lockedUntil    BigInt @default(0)
+}
+
+model Category {
+  id      Int     @id @default(autoincrement())
+  name    String
+  sort    Int
+  visible Boolean @default(true)
+  dishes  Dish[]
+}
+
+model Dish {
+  id               Int      @id @default(autoincrement())
+  categoryId       Int
+  category         Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  name             String   @unique
+  sort             Int
+  visible          Boolean
+  price            Int
+  specsJson        String
+  description      String
+  elderDescription String
+  spicy            String
+  soldOut          Boolean  @default(false)
+  allergensJson    String
+  ingredientsJson  String
+  aliasesJson      String
+  unit             String
+  tagsJson         String
+  soft             Boolean  @default(false)
+  image            String?
+  thumbnail        String?
+
+  @@index([categoryId])
+}
+
+model DiningTable {
+  id      String  @id
+  enabled Boolean @default(true)
+  sort    Int     @default(0)
+}
+
+model Order {
+  orderNo         String      @id
+  pickupNo        String
+  bizDate         String
+  idempotencyKey  String      @unique
+  requestHash     String
+  table           String
+  dineType        String
+  status          String
+  packFee         Int
+  totalFen        Int
+  remark          String
+  people          Int?
+  parentNo        String?
+  timelineJson    String
+  createdAt       BigInt
+  timeoutNotified Boolean     @default(false)
+  items           OrderItem[]
+
+  @@index([bizDate, status, createdAt])
+  @@index([table, status])
+}
+
+// 订单保留成交时的菜品和桌号快照，菜单调整不影响历史账单。
+model OrderItem {
+  id      Int     @id @default(autoincrement())
+  orderNo String
+  order   Order   @relation(fields: [orderNo], references: [orderNo])
+  dishId  Int
+  name    String
+  specKey String
+  qty     Int
+  price   Int
+  remark  String
+  unit    String
+  ai      Boolean @default(false)
+
+  @@index([orderNo])
+}
+
+model DailyCounter {
+  bizDate String @id
+  lastSeq Int    @default(0)
+}
+
+model AiConfig {
+  id          Int    @id @default(1)
+  provider    String
+  baseUrl     String
+  model       String
+  temperature Float  @default(0.4)
+  apiKeyEnc   String
+}
+
+model AiSession {
+  sessionId     String      @id
+  table         String
+  dineType      String
+  mode          String
+  cartJson      String
+  lastCardsJson String
+  updatedAt     BigInt
+  messages      AiMessage[]
+}
+
+model AiMessage {
+  id            Int       @id @default(autoincrement())
+  sessionId     String
+  session       AiSession @relation(fields: [sessionId], references: [sessionId], onDelete: Cascade)
+  role          String
+  content       String
+  toolCallsJson String?
+  toolCallId    String?
+  createdAt     BigInt
+
+  @@index([sessionId, createdAt])
+}
+
+model AiLog {
+  messageId        String @id
+  kind             String
+  at               BigInt
+  model            String
+  requestJson      String
+  toolsJson        String
+  responseJson     String
+  filteredJson     String
+  filterMs         Float
+  latencyMs        Int
+  promptTokens     Int?
+  completionTokens Int?
+  totalTokens      Int
+  status           String
+
+  @@index([at])
+}
+
+model WordRule {
+  id          Int     @id @default(autoincrement())
+  word        String  @unique
+  category    String
+  suggestion  String
+  replacement String?
+  builtin     Boolean @default(false)
+  disabled    Boolean @default(false)
+}
+
+model WordWhitelist {
+  id      Int     @id @default(autoincrement())
+  word    String  @unique
+  builtin Boolean @default(false)
+}
+
+model NotificationConfig {
+  id         Int    @id @default(1)
+  wecomEnc   String
+  feishuEnc  String
+  eventsJson String
+}
+
+model StaffCallLog {
+  id      Int     @id @default(autoincrement())
+  table   String
+  orderNo String?
+  at      BigInt
+
+  @@index([table, at])
+  @@index([orderNo, at])
+}

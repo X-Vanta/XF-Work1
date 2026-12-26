@@ -1,0 +1,29 @@
+# 依赖与构建产物
+node_modules/
+dist/
+*.tsbuildinfo
+
+# 环境变量与密钥
+.env
+.env.local
+.env.*.local
+
+# 运行时数据
+backend/data/
+backend/logs/
+backend/uploads/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.log
+
+# 测试产物
+test-results/
+coverage/
+
+# 编辑器与系统文件
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

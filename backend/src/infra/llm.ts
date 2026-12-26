@@ -1,0 +1,124 @@
+import type { Usage } from '../shared/types.js'
+
+export interface Connection { baseUrl: string; model: string; apiKey: string; temperature: number }
+export interface Call { id: string; type: 'function'; function: { name: string; arguments: string } }
+export interface Message {
+  role: 'system' | 'user' | 'assistant' | 'tool'
+  content: string | null
+  tool_calls?: Call[]
+  tool_call_id?: string
+}
+export interface Completion { content: string; calls: Call[]; usage?: Usage; reasoning?: string }
+export interface LlmInput extends Connection { messages: Message[]; tools?: object[]; max_tokens: number }
+export interface LlmClient {
+  stream(input: LlmInput, signal: AbortSignal, delta: (text: string) => void): Promise<Completion>
+  complete(input: LlmInput, signal: AbortSignal): Promise<Completion>
+}
+export type ModelErrorReason = 'TIMEOUT' | 'AUTH' | 'NOT_FOUND' | 'BAD_REQUEST' | 'RATE_LIMIT' | 'NETWORK' | 'EMPTY'
+export class ModelError extends Error {
+  constructor(
+    readonly code: 'RATE_LIMIT' | 'LLM_EMPTY' | 'LLM_TIMEOUT' = 'LLM_EMPTY',
+    readonly reason: ModelErrorReason = code === 'LLM_TIMEOUT' ? 'TIMEOUT' : code === 'RATE_LIMIT' ? 'RATE_LIMIT' : 'EMPTY',
+  ) { super(code) }
+}
+
+function statusReason(status: number): ModelErrorReason {
+  if (status === 401 || status === 403) return 'AUTH'
+  if (status === 404) return 'NOT_FOUND'
+  if (status === 400 || status === 422) return 'BAD_REQUEST'
+  if (status === 429) return 'RATE_LIMIT'
+  return 'EMPTY'
+}
+
+export class OpenAiClient implements LlmClient {
+  constructor(private http: typeof fetch = fetch) {}
+
+  complete(input: LlmInput, signal: AbortSignal) { return this.request(input, signal) }
+  stream(input: LlmInput, signal: AbortSignal, delta: (text: string) => void) {
+    return this.request(input, signal, delta)
+  }
+
+  private async request({ baseUrl, apiKey, ...params }: LlmInput, signal: AbortSignal,
+    delta?: (text: string) => void): Promise<Completion> {
+    try {
+      const url = baseUrl.replace(/\/+$/, '').replace(/\/chat\/completions$/, '') + '/chat/completions'
+      const send = (usage: boolean) => this.http(url, {
+        method: 'POST', signal, redirect: 'error',
+        headers: { 'Content-Type': 'application/json', ...(apiKey && { Authorization: 'Bearer ' + apiKey }) },
+        body: JSON.stringify({ ...params, stream: !!delta, stream_options: usage ? { include_usage: true } : undefined }),
+      })
+      let res = await send(!!delta)
+      if (res.status === 400 && delta) {
+        const reason = await res.text()
+        if (/stream_options|include_usage/i.test(reason) && /unsupported|not supported|does not support|unknown|unrecognized|unexpected|not allowed|extra|不支持|未知/i.test(reason)) res = await send(false)
+      }
+      if (!res.ok || !res.body) {
+        await res.body?.cancel()
+        throw new ModelError(res.status === 429 ? 'RATE_LIMIT' : 'LLM_EMPTY', statusReason(res.status))
+      }
+      if (!delta) {
+        const body = await res.json()
+        const msg = body.choices?.[0]?.message
+        if (!msg) throw new ModelError('LLM_EMPTY', 'EMPTY')
+        return {
+          content: msg.content ?? '',
+          reasoning: typeof msg.reasoning_content === 'string' ? msg.reasoning_content : undefined,
+          calls: msg.tool_calls ?? [],
+          usage: body.usage,
+        }
+      }
+      return await parseStream(res.body, delta)
+    } catch (e) {
+      // Do not propagate upstream body, headers or fetch cause.
+      if (e instanceof ModelError) throw e
+      throw new ModelError(signal.aborted ? 'LLM_TIMEOUT' : 'LLM_EMPTY', signal.aborted ? 'TIMEOUT' : 'NETWORK')
+    }
+  }
+}
+
+async function parseStream(body: ReadableStream<Uint8Array>, delta: (text: string) => void) {
+  const calls = new Map<number, Call>()
+  let content = '', usage: Usage | undefined, buffer = '', finished = false
+  function line(value: string) {
+    if (!value.startsWith('data:')) return false
+    const data = value.slice(5).trim()
+    if (data === '[DONE]') return true
+    if (!data) return false
+    const frame = JSON.parse(data)
+    if (frame.error) throw new ModelError()
+    usage = frame.usage ?? usage
+    const choice = frame.choices?.[0]
+    if (choice?.finish_reason) finished = true
+    const part = choice?.delta
+    if (part?.content) {
+      content += part.content
+      delta(part.content)
+    }
+    for (const fragment of part?.tool_calls ?? []) {
+      const i = fragment.index ?? 0
+      const call = calls.get(i) ?? { type: 'function', id: '', function: { name: '', arguments: '' } }
+      call.id += fragment.id ?? ''
+      call.function.name += fragment.function?.name ?? ''
+      call.function.arguments += fragment.function?.arguments ?? ''
+      calls.set(i, call)
+      delta('') // A tool fragment counts as first-token activity.
+    }
+    return false
+  }
+  const decoder = new TextDecoder()
+  const reader = body.getReader()
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      buffer += decoder.decode(value, { stream: !done })
+      const lines = buffer.split(/\r\n|\r|\n/)
+      buffer = done ? '' : lines.pop()!
+      if (lines.some(line)) break
+      if (done) {
+        if (!finished) throw new ModelError()
+        break
+      }
+    }
+  } finally { await reader.cancel() }
+  return { content, usage, calls: [...calls.entries()].sort(([a], [b]) => a - b).map(([, c]) => c) }
+}
