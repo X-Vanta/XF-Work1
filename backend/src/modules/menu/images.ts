@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { link, unlink, writeFile } from 'node:fs/promises'
+import { link, readdir, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { check } from '../../infra/errors.js'
 import type { Dish } from '../../shared/types.js'
@@ -46,4 +46,21 @@ export async function saveImages(root: string, dishes: Dish[]) {
       await unlink(tmp).catch(error => { if (error.code !== 'ENOENT') throw error })
     }
   }
+}
+
+export async function cleanupOrphanImages(root: string, dishes: Pick<Dish, 'image' | 'thumbnail'>[]) {
+  try {
+    const referenced = new Set<string>()
+    for (const d of dishes) {
+      for (const u of [d.image, d.thumbnail]) {
+        if (u?.startsWith('/uploads/dishes/')) referenced.add(u.slice('/uploads/dishes/'.length))
+      }
+    }
+    const dir = join(root, 'dishes')
+    const entries = await readdir(dir)
+    for (const entry of entries) {
+      if (entry.startsWith('.') || referenced.has(entry)) continue
+      await unlink(join(dir, entry)).catch(() => {})
+    }
+  } catch { /* 清理失败不影响主流程 */ }
 }

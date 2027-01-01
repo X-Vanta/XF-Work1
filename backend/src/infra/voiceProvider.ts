@@ -98,8 +98,14 @@ class Aliyun implements VoiceProvider {
 }
 
 function correct(text: string, words: string[]) {
-  for (const [wrong, right] of [['酸梅糖', '酸梅汤'], ['路蛋', '卤蛋'], ['牛肉棉', '牛肉面']]) {
-    if (words.includes(right) && !words.includes(wrong)) text = text.replaceAll(wrong, right)
+  const homophones: [string, string][] = [
+    ['酸梅糖', '酸梅汤'], ['路蛋', '卤蛋'], ['牛肉棉', '牛肉面'],
+    ['坚饺', '煎饺'], ['尖饺', '煎饺'], ['番茄鸡单面', '番茄鸡蛋面'],
+    ['葱油办面', '葱油拌面'], ['炸将面', '炸酱面'], ['红烧漏', '红烧肉'],
+    ['排黄瓜', '拍黄瓜'], ['凉办木耳', '凉拌木耳'], ['豆将', '豆浆'], ['柠檬茶茶', '柠檬茶'],
+  ]
+  for (const [wrong, right] of homophones) {
+    if (words.some(w => w.includes(right)) && !words.includes(wrong)) text = text.replaceAll(wrong, right)
   }
   return text
 }

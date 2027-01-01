@@ -28,10 +28,12 @@ export function validateOrder(
   const items = [],
     sold: ConflictItem[] = [],
     changed: ConflictItem[] = []
+  const requested = new Map<number, number>()
+  for (const item of input.items) requested.set(item.dishId, (requested.get(item.dishId) ?? 0) + item.qty)
   for (const item of input.items) {
     const d = dishes.find((x) => x.id === item.dishId)
     const line = quote(d, item.specKey, item.qty, item.remark, item.ai)
-    if (!line) {
+    if (!line || (d?.stock != null && requested.get(item.dishId)! > d.stock)) {
       sold.push({ ...item, oldPrice: item.price, newPrice: 0 })
       continue
     }

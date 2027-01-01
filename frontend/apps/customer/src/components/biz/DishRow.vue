@@ -7,9 +7,11 @@ import { computed } from 'vue'
 import type { Dish } from '@xiangkou/shared'
 import { useShop } from '../../store'
 import { showSheet } from '../../router'
+import { checkDishPrefs } from '../../prefs'
 const props = defineProps<{ dish: Dish; keyword?: string }>()
 const s = useShop()
 const qty = computed(() => s.qty(props.dish.id))
+const prefNote = computed(() => checkDishPrefs(props.dish, s.prefs).note)
 const open = () => showSheet('dish', props.dish.id)
 const parts = computed(() => (props.keyword ? props.dish.name.split(props.keyword) : [props.dish.name]))
 const hint = computed(() =>
@@ -33,6 +35,9 @@ const hint = computed(() =>
             >{{ part }}</template
           >
           <span v-if="dish.tags[0]" class="tag">{{ dish.tags[0] }}</span>
+          <span v-if="!dish.soldOut && dish.stock != null && dish.stock > 0 && dish.stock <= 5" class="tag">余 {{ dish.stock }} 份</span>
+          <span v-if="prefNote" class="tag picked">{{ prefNote }}</span>
+          <span v-if="qty" class="tag picked">已点 {{ qty }}</span>
         </h2>
         <div class="small muted ellipsis">{{ dish.description }}</div>
         <div v-if="hint" class="caption muted ellipsis">{{ hint }}</div>
@@ -42,7 +47,7 @@ const hint = computed(() =>
           v-if="s.shop.open"
           :name="dish.name"
           :model-value="qty"
-          :spec="dish.specs.length > 0"
+          :spec="dish.specs.some(group => group.options.length > 1)"
           :sold-out="dish.soldOut"
           @spec="open"
           @update:model-value="s.adjust(dish, $event - qty)"
@@ -79,6 +84,10 @@ h2 {
 }
 b {
   font-weight: 800;
+}
+.tag.picked {
+  color: var(--jade);
+  background: var(--jade-soft);
 }
 .sold {
   color: var(--ink-3);

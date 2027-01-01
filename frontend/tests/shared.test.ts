@@ -1,9 +1,14 @@
-import {demoPin as defaultKdsPin} from '../packages/shared/utils/service'
+import {formatSec,demoPin as defaultKdsPin} from '../packages/shared/utils/service'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { mockMenu as dishes, settings, categories, tables } from '../packages/shared/data/mockMenu'
 import {
+  bus,
+  netQty,
+  sum,
+  type Reminder,
+  type InsightResult,
   dictionary,
   filterSentences,
   findWords,
@@ -217,3 +222,111 @@ test('admin prompt matches design section 7.1 verbatim',()=>{
 })
 
 test('KDS default store PIN is 1234',()=>{assert.equal(defaultKdsPin,'1234')})
+
+
+test('formatSec handles missing, negative, short and minute durations', () => {
+  assert.deepEqual([null, NaN, Infinity, -1, 1.8, 32.8, 60, 125].map(formatSec),
+    ['—','—','—','0.0 秒','1.8 秒','33 秒','1 分钟','2 分 5 秒'])
+})
+
+test('limited stock is shared by multiple specifications', () => {
+  const limited = structuredClone(menu)
+  const dish = limited.dishes[0]
+  dish.stock = 1
+  const items = [quote(dish,'大份|不辣')!, quote(dish,'小份|微辣')!]
+  assert.ok(items.every(Boolean))
+  assert.equal(validateOrder({...order,items},limited,[],'both').status,409)
+  assert.equal(quote(dish,'大份|不辣',2),undefined)
+  dish.stock = 0
+  assert.equal(quote(dish),undefined)
+  dish.stock = null
+  assert.ok(quote(dish))
+})
+
+test('kitchen merge excludes refunded portions and filters drink notes in the drawer', async () => {
+  const {merge} = await import('../apps/kds/src/merge')
+  const result = validateOrder(order,menu,[],'net')
+  if (result.status !== 201) throw Error('missing fixture')
+  const drink = {...order.items[1],name:'酸梅汤',qty:3,refundedQty:2}
+  const items = [{...order.items[0],refundedQty:1},drink]
+  const batches = merge([{...result.order,items,remark:'不要香菜'}])
+  assert.equal(netQty(drink),1)
+  assert.equal(sum(items),drink.price)
+  assert.equal(batches.length,1)
+  assert.equal(batches[0].total,1)
+  assert.deepEqual(batches[0].sources[0].notes,[])
+})
+
+test('mock order lifecycle, stock, cooldown, metadata, analytics and insights', async (testContext) => {
+  const storage = new Map<string,string>()
+  const memory = {
+    getItem:(key:string) => storage.get(key) ?? null,
+    setItem:(key:string,value:string) => storage.set(key,value),
+    removeItem:(key:string) => storage.delete(key),
+    'xiangkou:kds:fixture':String(Date.now()+60000),
+  }
+  storage.set('xiangkou:kds:fixture', memory['xiangkou:kds:fixture'])
+  for (const key of ['localStorage','sessionStorage']) {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis,key)
+    Object.defineProperty(globalThis,key,{configurable:true,value:memory})
+    testContext.after(()=>{if(descriptor)Object.defineProperty(globalThis,key,descriptor);else Reflect.deleteProperty(globalThis,key)})
+  }
+  const draft = structuredClone(menu)
+  draft.dishes[12].stock=2
+  await bus.saveMenu(draft,1)
+  await assert.rejects(bus.saveMenu(draft,1),/菜单已有更新/)
+  const enabled=tables.filter(entry=>entry.enabled)
+  const request:OrderRequest={...order,table:enabled[0].id,dineType:'dine_in',packFee:0,items:[{...order.items[1],ai:true}]}
+  const result=await bus.submitOrder(request,'fixture')
+  if(result.status!==201)throw Error('missing order')
+  const no=result.order.orderNo
+  const stock=async()=> (await bus.getMenu()).dishes[12]
+  assert.equal((await stock()).soldOut,true)
+  const events:Reminder[]=[]
+  const off=bus.on('order:reminded',event=>events.push(event))
+  testContext.after(off)
+  const reminder=await bus.remindOrder(no,request.table)
+  assert.equal(reminder.count,1)
+  assert.deepEqual(events,[reminder])
+  await assert.rejects(bus.remindOrder(no,request.table),{status:429})
+  await bus.transferOrderTable(no,enabled[1].id)
+  const item=(await bus.getOrderMeta(no)).items[0]
+  const updated=await bus.refundOrderItem(no,item.id,1,'份数调整')
+  assert.equal(updated.totalFen,item.price)
+  assert.equal(updated.table,enabled[1].id)
+  assert.equal((await stock()).stock,1)
+  assert.equal((await stock()).soldOut,false)
+  const meta=await bus.getOrderMeta(no)
+  assert.deepEqual(meta.adjustments.map(entry=>entry.type),['remind','transfer_table','refund_item'])
+  assert.equal(meta.items[0].refundedQty,1)
+  const summary=await bus.getAnalyticsSummary(7)
+  assert.equal(summary.today.refundedItems,1)
+  assert.equal(summary.today.aiOrderRate,100)
+  assert.equal(summary.period.revenueFen,item.price)
+  assert.equal(summary.hourly.length,24)
+  assert.equal(summary.categories[0].qty,1)
+  const insight:InsightResult=await bus.generateAiInsights({focus:'prep'})
+  assert.equal(insight.source,'local')
+  assert.equal((await bus.getLogs())[0].kind,'insight')
+  await bus.adminCancelOrder(no,'取消测试')
+  assert.equal((await stock()).stock,2)
+  assert.equal((await bus.getOrderMeta(no)).cancelReason,'取消测试')
+  await bus.kdsToggleSoldOut(item.dishId,true)
+  assert.equal((await stock()).soldOut,true)
+  const quick=await bus.aiFallback({sessionId:'test',cart:[],message:'不吃辣',table:request.table,dineType:'dine_in',mode:'standard'})
+  assert.ok(quick.items.length && quick.items.every(card=>card.dishId!==item.dishId))
+})
+
+test('dietary preference filter and dish detail prefill stay consistent', async () => {
+  const { checkDishPrefs, prefillForDish } = await import('../apps/customer/src/prefs')
+  const beefNoodle = dishes.find((d) => d.id === 1)!
+  const sourNoodle = dishes.find((d) => d.id === 3)!
+  const kungPao = dishes.find((d) => d.id === 10)!
+  assert.deepEqual(checkDishPrefs(beefNoodle, ['不吃辣', '不要香菜']), { blocked: false, note: '可选不辣' })
+  assert.equal(checkDishPrefs(sourNoodle, ['不吃辣']).blocked, true)
+  assert.equal(checkDishPrefs(kungPao, ['花生过敏']).blocked, true)
+  assert.equal(checkDishPrefs(dishes.find((d) => d.id === 12)!, ['牙口软']).blocked, true)
+  const filled = prefillForDish(beefNoodle, ['小份', '微辣'], ['不吃辣', '不要香菜'])
+  assert.deepEqual(filled.choices, ['小份', '不辣'])
+  assert.deepEqual(filled.avoid, ['不要香菜'])
+})

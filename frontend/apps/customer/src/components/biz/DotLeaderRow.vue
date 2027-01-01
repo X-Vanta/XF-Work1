@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import XPrice from '../base/XPrice.vue'
 
-import { detail, type CartItem } from '@xiangkou/shared'
+import { netQty, detail, type CartItem } from '@xiangkou/shared'
 defineProps<{ item?: CartItem; name?: string; fen?: number }>()
 </script>
 <template>
   <div class="leader">
     <div class="row">
-      <span>{{ item ? item.name + ' × ' + item.qty : name }}</span
-      ><i class="grow" /><XPrice size="sm" :fen="item ? item.price * item.qty : (fen ?? 0)" />
+      <span>{{ item ? item.name + ' × ' + netQty(item) : name }}</span
+      ><i class="grow" /><XPrice size="sm" :fen="item ? item.price * netQty(item) : (fen ?? 0)" />
     </div>
     <small v-if="item && detail(item)">{{ detail(item) }}</small>
   </div>

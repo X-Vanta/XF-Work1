@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Popup } from 'vant'
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import { reduced } from '../../feedback'
 import { hideSheet } from '../../router'
 const props = defineProps<{ query?: string; tall?: boolean }>()
@@ -11,7 +11,17 @@ const open = ref(false),
 let start = 0,
   at = 0,
   drag = false
-onMounted(() => (open.value = true))
+const sheet = ref<HTMLElement>()
+function escape(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || !open.value) return
+  const sheets = document.querySelectorAll('.sheet-popup .sheet')
+  if (sheets.item(sheets.length - 1) === sheet.value) {
+    event.stopImmediatePropagation()
+    close()
+  }
+}
+onMounted(() => { open.value = true; window.addEventListener('keydown', escape) })
+onUnmounted(() => window.removeEventListener('keydown', escape))
 function close() {
   open.value = false
   if (props.query) hideSheet(props.query)
@@ -69,7 +79,7 @@ function cancelGrip() {
     @click-overlay="close"
   >
     <div
-      class="sheet column"
+      ref="sheet" class="sheet column"
       :class="{ tall }"
       :style="{ transform: 'translateY(' + offset + 'px)', transition: offset ? 'none' : undefined }"
       @touchstart.passive="down"

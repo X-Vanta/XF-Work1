@@ -4,14 +4,6 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="color-scheme" content="light" />
-    <meta name="theme-color" content="#F6F2EA" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;600&display=swap"
-      media="print"
-      onload="this.media = 'all'"
-    />
     <title>巷口小馆</title>
     <style>
       /* 开屏内联关键样式：脚本下载前即可绘制，避免白屏 */
@@ -19,7 +11,7 @@
       body {
         margin: 0;
         height: 100%;
-        background: #f6f2ea;
+        background: var(--paper);
       }
       #splash {
         position: fixed;
@@ -30,8 +22,8 @@
         align-items: center;
         justify-content: center;
         gap: 20px;
-        background: #f6f2ea;
-        color: #1e1c19;
+        background: var(--paper);
+        color: var(--ink);
         font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans',
           'Microsoft YaHei', sans-serif;
         transition:
@@ -46,14 +38,14 @@
       #splash .seal {
         width: 88px;
         height: 88px;
-        color: #b23a2b;
+        color: var(--c-primary);
         animation: splash-land 520ms cubic-bezier(0.3, 1.4, 0.5, 1) both;
       }
       #splash .seal text {
         font-family: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'SimSun', serif;
         font-weight: 600;
         font-size: 39px;
-        fill: #fbf9f4;
+        fill: var(--paper-raised);
       }
       #splash .name {
         margin: 0;
@@ -67,7 +59,7 @@
       #splash .tip {
         margin: 0;
         font-size: 13px;
-        color: #5f5a52;
+        color: var(--ink-2);
         animation: splash-rise 400ms 200ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
       }
       #splash .dots {
@@ -78,7 +70,7 @@
         width: 6px;
         height: 6px;
         border-radius: 50%;
-        background: #b23a2b;
+        background: var(--c-primary);
         opacity: 0.3;
         animation: splash-breathe 1s ease-in-out infinite;
       }
@@ -163,7 +155,7 @@
       // 预热菜单接口：与脚本下载并行，缩短首屏等待；失败时由应用自行重新请求
       window.__splashAt = performance.now()
       try {
-        window.__menuWarm = fetch('/api/menu', { credentials: 'same-origin' })
+        if ('%VITE_USE_MOCK%' === 'false') window.__menuWarm = fetch('/api/menu', { credentials: 'same-origin' })
           .then(function (r) {
             return r.ok ? r.json() : null
           })

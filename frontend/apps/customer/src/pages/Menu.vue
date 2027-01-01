@@ -8,12 +8,14 @@ import DishRow from '../components/biz/DishRow.vue'
 import CartBar from '../components/biz/CartBar.vue'
 import CategoryNav from '../components/biz/CategoryNav.vue'
 import SearchBar from '../components/biz/SearchBar.vue'
-import AiEntryBanner from '../components/biz/AiEntryBanner.vue'
+import PulseBar from '../components/biz/PulseBar.vue'
+import HotRail from '../components/biz/HotRail.vue'
 
 import { onActivated, onDeactivated, ref, watch, computed, nextTick } from 'vue'
 import { ChevronDown, Receipt, Soup, WifiOff } from 'lucide-vue-next'
 import { router, showSheet } from '../router'
-import { tr, reduced } from '../feedback'
+import { tr, reduced, elder } from '../feedback'
+import { FOOD_PREFS, checkDishPrefs } from '../prefs'
 import { useShop } from '../store'
 const s = useShop(),
   list = ref<HTMLElement>(),
@@ -29,11 +31,21 @@ function sort() {
     .map((d) => d.id)
 }
 const categories = computed(() =>
-  s.groups.map((g) => ({
-    ...g,
-    items: sorted.value.map((id) => s.dish(id)).filter((d) => d && d.categoryId === g.id),
-  })),
+  s.groups
+    .map((g) => ({
+      ...g,
+      items: sorted.value
+        .map((id) => s.dish(id))
+        .filter((d): d is NonNullable<typeof d> => Boolean(d && d.categoryId === g.id && !checkDishPrefs(d, s.prefs).blocked)),
+    }))
+    .filter((g) => !s.prefs.length || g.items.length > 0),
 )
+const matchedCount = computed(() => categories.value.reduce((sum, g) => sum + g.items.length, 0))
+watch(() => s.prefs.join(','), () => {
+  if (categories.value.length && !categories.value.some((c) => c.id === active.value)) {
+    active.value = categories.value[0].id
+  }
+})
 watch(() => [s.menu.version, s.dishes.map((d) => d.id).join()], sort, { immediate: true })
 let position = 0,
   until = 0
@@ -79,7 +91,7 @@ function dismiss() {
   <section class="page menu">
     <XNavBar home :scrolled="scrolled"
       ><div class="row">
-        <Seal :size="28" />
+        <Seal :text="s.shop.name" :size="28" />
         <h2>{{ s.shop.name }}</h2>
       </div>
       <template #right>
@@ -96,9 +108,32 @@ function dismiss() {
     <XNoticeBar v-else-if="s.shop.noticeVisible!==false && s.shop.notice && s.shop.notice !== dismissed" closable @close="dismiss">{{
       s.shop.notice
     }}</XNoticeBar>
-    <div class="search px"><SearchBar /></div>
+    <PulseBar v-if="s.shop.open && !s.error" class="px" />
     <main class="scroll" ref="list" @scroll.passive="scroll">
-      <div class="px banner"><AiEntryBanner /></div>
+      <HotRail v-if="s.shop.open && !s.error && !elder" class="px" />
+      <div class="search-row row px" v-if="!elder">
+        <div class="search grow"><SearchBar /></div>
+        <button class="ai-pill" @click="router.push('/ai')">
+          {{ tr('ui.aiAsk') }}<em v-if="s.prefs.length" class="pref-sync-dot" aria-hidden="true" />
+        </button>
+      </div>
+      <div v-if="!elder && s.dishes.length" class="pref-strip px" role="group" aria-label="口味与忌口快筛">
+        <div class="pref-scroll row">
+          <button
+            v-for="pref in FOOD_PREFS"
+            :key="pref"
+            class="pref-chip"
+            :aria-pressed="s.prefs.includes(pref)"
+            @click="s.togglePref(pref)"
+          >
+            {{ pref }}
+          </button>
+          <button v-if="s.prefs.length" class="pref-clear" @click="s.clearPrefs()">清空</button>
+        </div>
+        <div v-if="s.prefs.length" class="pref-summary between">
+          <span>已为你筛出 {{ matchedCount }} 道合适菜品 · 已同步问小馆</span>
+        </div>
+      </div>
       <XSkeleton v-if="s.loading" @retry="s.refresh()" />
       <XEmpty
         v-else-if="s.error"
@@ -114,11 +149,19 @@ function dismiss() {
         :title="tr('menu.empty')"
         :sub="tr('menu.emptySub')"
       />
+      <XEmpty
+        v-else-if="s.prefs.length && !matchedCount"
+        :icon="Soup"
+        title="当前忌口下暂无合适菜品"
+        sub="可以放宽一项条件，或直接问问小馆怎么搭配"
+        action="查看全部菜品"
+        @action="s.clearPrefs()"
+      />
       <div v-else class="columns">
         <CategoryNav :active="active" @pick="pick" />
         <div class="grow">
           <section v-for="g in categories" :key="g.id" :data-group="g.id">
-            <h3 class="muted medium">{{ g.name }}</h3>
+            <h3 class="muted medium"><span class="serif">{{ g.name }}</span><span class="cat-count">{{ g.items.length }} 样</span></h3>
             <template v-for="d in g.items" :key="d?.id"><DishRow v-if="d" :dish="d" /></template>
           </section>
           <button class="block serif small muted" @click="router.push('/ai')">{{ tr('menu.end') }}</button>
@@ -142,13 +185,14 @@ function dismiss() {
   gap: var(--sp-2);
 }
 .orders-btn,
+.nav-right button { min-height: var(--hit); }
 .table {
   height: 30px;
   border: var(--hairline);
   padding-inline: var(--sp-3);
   border-radius: var(--r-pill);
   gap: var(--sp-1);
-  background: var(--surface);
+  background: var(--c-surface);
 }
 .orders-btn svg.lucide,
 .table svg.lucide {
@@ -188,5 +232,98 @@ h3 {
   margin: 0;
   padding: var(--sp-2) var(--sp-3);
   border-bottom: var(--hairline);
+  box-shadow: 0 1px 0 var(--line);
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  scroll-margin-top: 0;
+}
+section[data-group] {
+  scroll-margin-top: calc(var(--nav) + 8px);
+}
+h3 .serif {
+  font-family: var(--font-serif);
+  letter-spacing: 0.06em;
+}
+.cat-count {
+  font-size: var(--tiny);
+  color: var(--ink-3);
+}
+.banner {
+  margin-block: var(--sp-2) var(--sp-3);
+}
+.search-row {
+  gap: var(--sp-2);
+  padding-block: var(--sp-2) var(--sp-2);
+}
+.search-row > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.ai-pill {
+  position: relative;
+  flex: none;
+  height: 40px;
+  padding-inline: var(--sp-3);
+  border-radius: var(--r-pill);
+  background: var(--cinnabar-soft);
+  color: var(--cinnabar);
+  font-size: var(--small);
+  border: 1px solid var(--cinnabar);
+}
+.pref-sync-dot {
+  position: absolute;
+  top: 6px;
+  right: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--jade);
+}
+.pref-strip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding-bottom: var(--sp-2);
+}
+.pref-scroll {
+  gap: var(--sp-2);
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-block: 2px;
+}
+.pref-scroll::-webkit-scrollbar {
+  display: none;
+}
+.pref-chip {
+  flex: none;
+  min-height: 30px;
+  min-width: auto;
+  padding: 0 var(--sp-3);
+  border-radius: var(--r-pill);
+  border: var(--hairline);
+  background: var(--c-surface);
+  color: var(--ink-2);
+  font-size: var(--tiny);
+  white-space: nowrap;
+}
+.pref-chip[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+}
+.pref-clear {
+  flex: none;
+  min-height: 30px;
+  min-width: auto;
+  padding: 0 var(--sp-2);
+  font-size: var(--tiny);
+  color: var(--cinnabar);
+  white-space: nowrap;
+}
+.pref-summary {
+  font-size: var(--tiny);
+  color: var(--jade);
+  padding-inline: 2px;
 }
 </style>

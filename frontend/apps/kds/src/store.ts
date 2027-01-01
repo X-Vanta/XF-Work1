@@ -1,17 +1,17 @@
 import {defineStore} from 'pinia'
 import {computed,nextTick,ref} from 'vue'
-import {bus,day,t,useMock,type Order,type OrderStatus} from '@xiangkou/shared'
-import {active,sequence,tableLabel} from '@xiangkou/shared/utils/service'
+import {bus,day,t,useMock,type Dish,type Order,type OrderStatus,type ServiceAlert} from '@xiangkou/shared'
+import {formatSec,active,sequence,tableLabel} from '@xiangkou/shared/utils/service'
 import {settings} from '@xiangkou/shared/data/mockMenu'
 import {printTicket} from '@xiangkou/shared/ui/printTicket'
 import {unlock,release,ring} from './devices'
 export const isNew=(o:Order)=>o.status==='received'||o.status==='submitted'
 export function elapsed(o:Order,now:number){
- const diff=Math.max(0,Math.floor((now-o.createdAt)/1000))
- return [Math.floor(diff/60),diff%60].map(x=>String(x).padStart(2,'0')).join(':')
+return formatSec(Math.floor((now-o.createdAt)/1000))
 }
 const pause=(ms:number)=>new Promise<void>(ok=>setTimeout(ok,ms))
 export const useKitchen=defineStore('kitchen',()=>{
+ const alerts=ref<ServiceAlert[]>(loadAlerts()),dishes=ref<Dish[]>([]),estimate=ref(false)
  const orders=ref<Order[]>([]),shop=ref({...settings}),now=ref(Date.now()),started=ref(false),sound=ref(true)
  const today=computed(()=>orders.value.filter(o=>day(o.createdAt)===day(now.value)))
  const list=computed(()=>orders.value.filter(active))
@@ -19,7 +19,8 @@ export const useKitchen=defineStore('kitchen',()=>{
  const undo=ref<{no:string;from:OrderStatus;to:OrderStatus;text:string;at:number}>()
  const cancelled=ref<Record<string,OrderStatus>>({})
  let timer=0,leave:(()=>void)|undefined,flash='',repeat=0,lastBass=0,lastPull=0,generation=0,revision=0
- let socketOnline=useMock
+ let socketOnline=useMock,lastMenuPull=0,menuRevision=0
+ const toggling=new Set<number>()
  const busy=new Set<string>(),pending=new Set<string>()
  const title=()=>shop.value.name+' · 后厨'
  function quiet(){flash='';document.title=title()}
@@ -97,12 +98,35 @@ export const useKitchen=defineStore('kitchen',()=>{
  const time=now.value=Date.now()
  if(offline.value){if(time-lastBass>=5000){alarm(true);lastBass=time}return}
  if(time-lastPull>=30000)void pull()
+ if(!useMock && time-lastMenuPull >= (estimate.value?5000:30000))void loadShop()
  if(!list.value.some(isNew)){repeat=0;quiet()}
  if(flash)document.title=document.title===flash?title():flash
  if(repeat&&time>=repeat){alarm();repeat=time+30000}
  for(const o of list.value)if(o.status==='ready'&&o.timeline.ready&&time-o.timeline.ready>=1800000)void move(o,'done')
  }
- async function loadShop(){try{shop.value=(await bus.getMenu()).settings}catch{problem.value='店铺信息加载失败'}}
+ function loadAlerts():ServiceAlert[]{try{return JSON.parse(localStorage.getItem('xiangkou:kdsAlerts')??'[]') as ServiceAlert[]}catch{return []}}
+ function addAlert(alert:ServiceAlert){if(!started.value)return;alerts.value=[alert,...alerts.value].slice(0,50);localStorage.setItem('xiangkou:kdsAlerts',JSON.stringify(alerts.value));alarm(true)}
+ function clearAlert(alert:ServiceAlert){alerts.value=alerts.value.filter(item=>item!==alert);localStorage.setItem('xiangkou:kdsAlerts',JSON.stringify(alerts.value))}
+ async function toggleSoldOut(dish:Dish,soldOut:boolean){
+  if(toggling.has(dish.id)||offline.value)return
+  toggling.add(dish.id)
+  try{
+   const updated=await bus.kdsToggleSoldOut(dish.id,soldOut)
+   menuRevision++
+   const target=dishes.value.find(entry=>entry.id===dish.id)
+   if(target)Object.assign(target,updated)
+  }catch{problem.value='估清状态同步失败，请重试'}
+  finally{toggling.delete(dish.id)}
+ }
+ async function loadShop(){
+  const token=++menuRevision
+  lastMenuPull=Date.now()
+  try{
+   const menu=await bus.getMenu()
+   if(token!==menuRevision||!started.value)return
+   shop.value=menu.settings;dishes.value=menu.dishes
+  }catch{problem.value='店铺信息加载失败'}
+ }
  function start(){
  unlock();started.value=true;generation++;orders.value=[];offline.value=0;now.value=Date.now()
  leave=bus.registerKds()
@@ -112,14 +136,23 @@ export const useKitchen=defineStore('kitchen',()=>{
  }
  function stop(){
  if(!started.value)return
- generation++;started.value=false;clearInterval(timer);leave?.();leave=undefined
+ generation++;started.value=false;clearInterval(timer);leave?.();leave=undefined;alerts.value=[];localStorage.removeItem('xiangkou:kdsAlerts');estimate.value=false
  quiet();release();detail.value=preview.value='';undo.value=undefined
  }
  window.addEventListener('offline',connect);window.addEventListener('online',connect)
  window.addEventListener('pageshow',e=>{if(e.persisted&&started.value){leave=bus.registerKds();void pull(true)}})
  window.addEventListener('pointerdown',quiet);window.addEventListener('keydown',quiet)
  bus.on('connection',v=>{socketOnline=v.online;connect()})
+ bus.on('menu:reload',()=>{if(started.value)void loadShop()})
+ bus.on('menu:dish_updated',patch=>{
+  if(!started.value)return
+  const dish=dishes.value.find(entry=>entry.id===patch.id)
+  if(dish)Object.assign(dish,patch)
+  else void loadShop()
+ })
  bus.on('store:status',v=>Object.assign(shop.value,v))
+ bus.on('staff:call',alert=>addAlert(alert))
+ bus.on('order:reminded',alert=>{addAlert(alert);revision++;const order=get(alert.orderNo);if(order){order.remindCount=alert.count;order.lastRemindAt=alert.at}})
  bus.on('order:new',o=>{
  if(!started.value||offline.value||get(o.orderNo))return
  revision++;orders.value.unshift(o);incoming(o)
@@ -148,5 +181,5 @@ export const useKitchen=defineStore('kitchen',()=>{
  Object.assign(o,patch)
  if(patch.timeline)o.timeline={...o.timeline,...patch.timeline}
  })
- return {orders,shop,started,sound,now,today,list,offline,recovered,detail,preview,latest,problem,undo,cancelled,get,start,stop,move,revert,pull,print}
+ return {orders,shop,loadShop,dishes,estimate,alerts,clearAlert,toggleSoldOut,started,sound,now,today,list,offline,recovered,detail,preview,latest,problem,undo,cancelled,get,start,stop,move,revert,pull,print}
 })

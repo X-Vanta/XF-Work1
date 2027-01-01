@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { rm, rmdir } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { io, type Socket } from 'socket.io-client'
@@ -11,7 +12,7 @@ import type { OrderRequest, Order, OrderStatus, SocketEvent, SocketPayloads } fr
 import { bizDay } from '../modules/orders/checkout.js'
 import type { FetchImpl } from '../infra/webhook.js'
 
-const file = join(resolve('E:/AntigravityData/.tmp'), 'xiangkou-m2-test-' + randomUUID() + '.db')
+const file = join(resolve(process.env.TEMP || process.env.TMP || tmpdir()), 'xiangkou-m2-test-' + randomUUID() + '.db')
 const uploadsDir = file + '-uploads'
 const secret = randomUUID()
 const credentials = { username: 'shop', password: randomUUID() }

@@ -2,6 +2,7 @@
 import {computed,ref,watch} from 'vue'
 import {MoreHorizontal} from 'lucide-vue-next'
 import {ElMessageBox} from 'element-plus'
+import Seal from '@xiangkou/shared/ui/Seal.vue'
 import {label,pdf,zip,qr,sign} from './pdf'
 import {notice,confirmAction} from './utils'
 import {useAdmin} from './store'
@@ -34,7 +35,7 @@ async function exportAll(kind:string){
 }
 </script>
 <template><section class="stack"><div class="filters">
-<h2 class="grow">桌码 · {{tables.length-1}} 桌</h2>
+<Seal :size="36" :text="s.shop.name"/><h2 class="grow">{{s.shop.name}} · 桌码 · {{tables.length-1}} 桌</h2>
 <el-button type="primary" @click="adding=true">+ 批量添加</el-button>
 <el-button :loading="busy==='pdf'" @click="exportAll('pdf')">下载全部桌牌 PDF</el-button>
 <el-button :loading="busy==='zip'" @click="exportAll('zip')">下载二维码 ZIP</el-button>

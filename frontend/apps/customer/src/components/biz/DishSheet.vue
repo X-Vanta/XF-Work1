@@ -13,13 +13,21 @@ import { X } from 'lucide-vue-next'
 import { quote, defaults, avoidOptions, specText, type Dish } from '@xiangkou/shared'
 import { tr, toast, elder } from '../../feedback'
 import { useShop } from '../../store'
-import { hideSheet } from '../../router'
+import { hideSheet, showSheet } from '../../router'
+import { pairingsFor, needsSpec } from '../../pairing'
+import { prefillForDish } from '../../prefs'
 const props = defineProps<{ dish: Dish }>()
 const s = useShop(),
   existing = elder.value ? s.rows(props.dish.id).at(-1) : undefined
-const choices = ref((existing?.specKey || defaults(props.dish)).split('|'))
+const pairs = computed(() =>
+  !elder.value && !props.dish.soldOut ? pairingsFor(s.cart, s.dishes, s.groups, 2, props.dish) : [],
+)
+const initialPref = existing
+  ? { choices: existing.specKey.split('|'), avoid: [] as string[] }
+  : prefillForDish(props.dish, defaults(props.dish).split('|'), s.prefs)
+const choices = ref(initialPref.choices)
 const remark = ref(existing?.remark ?? ''),
-  avoid = ref<string[]>([]),
+  avoid = ref<string[]>(initialPref.avoid),
   qty = ref(existing?.qty ?? 1),
   expanded = ref(false),
   missing = ref(false)
@@ -65,6 +73,11 @@ watch(
 )
 function add() {
   const v = item.value
+  const stock = props.dish.stock
+  if (stock != null && s.qty(props.dish.id) - (existing?.qty ?? 0) + qty.value > stock) {
+    toast('余 ' + stock + ' 份，请调整数量')
+    return
+  }
   if (!v) {
     missing.value = true
     setTimeout(() => (missing.value = false), 1500)
@@ -98,9 +111,7 @@ function add() {
           {{ dish.name }} <span v-if="dish.tags.length" class="tag">{{ dish.tags[0] }}</span>
         </h1>
         <XPrice :fen="item?.price ?? dish.price" size="lg" />
-        <p class="muted" :class="{ clamp: !expanded }">
-          {{ elder ? dish.elderDescription : dish.description }}
-        </p>
+        <p class="muted" :class="{ clamp: !expanded }"><template v-if="!elder"><span class="craft">{{ tr('dish.craft') }}</span></template>{{ elder ? dish.elderDescription : dish.description }}</p>
         <button class="muted" v-if="!expanded && dish.description.length > 42" @click="expanded = true">
           {{ tr('dish.expand') }}
         </button>
@@ -110,13 +121,33 @@ function add() {
         <div class="carousel"><DishCardH v-for="d in similar" :key="d.id" :dish="d" mini /></div
       ></template>
       <template v-else>
+        <section v-if="pairs.length">
+          <h3>{{ tr('dish.pair') }}</h3>
+          <div class="pair-grid">
+            <div v-for="p in pairs" :key="p.id" class="pair-card card">
+              <XImage :name="p.name" :src="p.image" ratio="16/9" :sold-out="p.soldOut" />
+              <div class="between pair-head">
+                <span class="serif ellipsis">{{ p.name }}</span>
+                <XPrice :fen="p.price" size="sm" />
+              </div>
+              <XButton
+                size="md"
+                variant="outline"
+                class="pair-add"
+                :disabled="!s.shop.open || p.soldOut"
+                @click="needsSpec(p) ? showSheet('dish', p.id) : s.modify(quote(p)!, 1)"
+                >{{ tr('ui.addBtn') }}</XButton
+              >
+            </div>
+          </div>
+        </section>
         <section v-for="(group, i) in dish.specs" :key="group.name">
           <h3 :class="{ missing: missing && !choices[i] }">
             {{ group.name }} <small v-if="group.required">{{ tr('dish.required') }}</small>
           </h3>
           <div class="chips" :class="{ options: elder }">
             <XChip
-              v-for="o in group.options.slice(0, elder ? 3 : undefined)"
+              v-for="o in group.options"
               :key="o.name"
               :extra="o.extraFen"
               :disabled="o.soldOut"
@@ -201,6 +232,35 @@ function add() {
 .missing {
   color: var(--c-primary);
   animation: shake 200ms 3;
+}
+.craft {
+  font-size: var(--tiny);
+  color: var(--cinnabar);
+  border: 1px solid var(--cinnabar);
+  border-radius: var(--r-xs);
+  padding: 0 var(--sp-1);
+  margin-right: var(--sp-2);
+}
+.pair-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-2);
+}
+.pair-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3) var(--sp-3);
+  border-radius: var(--r-md);
+}
+.pair-head {
+  min-height: 24px;
+}
+.pair-head .serif {
+  font-size: var(--medium);
+}
+.pair-add {
+  width: 100%;
 }
 h3 {
   margin-bottom: var(--sp-2);

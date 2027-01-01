@@ -7,11 +7,13 @@ dist/
 .env
 .env.local
 .env.*.local
+门店凭据记录/
 
 # 运行时数据
 backend/data/
 backend/logs/
 backend/uploads/
+.screenshots/
 *.db
 *.db-shm
 *.db-wal
@@ -27,3 +29,10 @@ coverage/
 .idea/
 .DS_Store
 Thumbs.db
+
+# 设计方案与本地草稿（不纳入源代码仓库）
+初步方案.md
+前端设计提示词.md
+前端设计方案/
+后端设计方案/
+迭代设计方案/

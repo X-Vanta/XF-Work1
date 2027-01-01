@@ -5,6 +5,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
+using System.Management;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -14,6 +15,9 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+
+[assembly: System.Reflection.AssemblyTitle(XiangkouDesktop.LauncherForm.AppTitle)]
+[assembly: System.Reflection.AssemblyVersion("3.0.0.0")]
 
 namespace XiangkouDesktop
 {
@@ -34,6 +38,12 @@ namespace XiangkouDesktop
 
         [DllImport("kernel32.dll", SetLastError = true)]
         public static extern bool CloseHandle(IntPtr hObject);
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        public static extern IntPtr CommandLineToArgvW(string commandLine, out int count);
+
+        [DllImport("kernel32.dll")]
+        public static extern IntPtr LocalFree(IntPtr memory);
 
         [StructLayout(LayoutKind.Sequential)]
         public struct JOBOBJECT_BASIC_LIMIT_INFORMATION
@@ -194,7 +204,8 @@ namespace XiangkouDesktop
 
     internal sealed class LauncherForm : Form
     {
-        private readonly string _rootDir;
+        internal const string AppTitle = "巷口小馆 3.0 门店控制台";
+        private readonly string _serverEntry;
         private readonly string _backendDir;
         private readonly string _envFile;
         private readonly string _envExampleFile;
@@ -233,9 +244,9 @@ namespace XiangkouDesktop
 
         public LauncherForm(string rootDir, bool selfTestRestart = false)
         {
-            _rootDir = rootDir;
             _selfTestRestart = selfTestRestart;
             _backendDir = Path.Combine(rootDir, "backend");
+            _serverEntry = Path.GetFullPath(Path.Combine(_backendDir, "dist", "server.js"));
             _envFile = Path.Combine(_backendDir, ".env");
             _envExampleFile = Path.Combine(_backendDir, ".env.example");
             _logDir = Path.Combine(_backendDir, "logs");
@@ -247,7 +258,7 @@ namespace XiangkouDesktop
             Icon appIcon = null;
             try { appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
-            Text = "巷口小馆 · 门店工作台";
+            Text = AppTitle;
             if (appIcon != null) Icon = appIcon;
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.FixedSingle;
@@ -284,7 +295,7 @@ namespace XiangkouDesktop
             };
             var subtitle = new Label
             {
-                Text = "社区餐饮智能点餐与后厨协同系统",
+                Text = "3.0 门店控制台 · 点餐与后厨协同",
                 Location = new Point(68, 38),
                 Size = new Size(260, 20),
                 Font = new Font("Microsoft YaHei UI", 9f),
@@ -366,7 +377,7 @@ namespace XiangkouDesktop
                 "打开顾客点单端（手机竖屏）   ·   扫码菜单 / AI 点单 / 长辈模式",
                 Theme.PaperRaised, Theme.PaperSunken, Theme.Ink, Theme.Line, 10f, FontStyle.Regular)
             { Location = new Point(18, 162), Size = new Size(476, 44), Enabled = false };
-            _btnCustomer.Click += (s, e) => OpenAppWindow(LocalUrl("/?t=A3"), true);
+            _btnCustomer.Click += (s, e) => OpenAppWindow(LocalUrl("/"), true);
 
             cardMain.Controls.Add(section1);
             cardMain.Controls.Add(_subStatusLabel);
@@ -493,7 +504,7 @@ namespace XiangkouDesktop
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("打开店主管理后台", null, (s, e) => OpenAppWindow(LocalUrl("/admin/login"), false));
             menu.Items.Add("打开后厨接单屏 (KDS)", null, (s, e) => OpenAppWindow(LocalUrl("/kds/start"), false));
-            menu.Items.Add("打开顾客点单端", null, (s, e) => OpenAppWindow(LocalUrl("/?t=A3"), true));
+            menu.Items.Add("打开顾客点单端", null, (s, e) => OpenAppWindow(LocalUrl("/"), true));
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("打开今日凭据 (txt)", null, (s, e) =>
             {
@@ -502,12 +513,13 @@ namespace XiangkouDesktop
             });
             menu.Items.Add("重启门店服务", null, async (s, e) => await RestartServiceAsync());
             menu.Items.Add("查看运行日志", null, (s, e) => OpenTextFile(_logFile));
+            menu.Items.Add("关于", null, (s, e) => MessageBox.Show(this, AppTitle, "关于", MessageBoxButtons.OK, MessageBoxIcon.Information));
             menu.Items.Add("停止服务并退出", null, (s, e) => ShutdownAndExit());
 
             _trayIcon = new NotifyIcon
             {
                 Icon = appIcon ?? SystemIcons.Application,
-                Text = "巷口小馆 · 门店服务",
+                Text = AppTitle,
                 Visible = true,
                 ContextMenuStrip = menu
             };
@@ -595,7 +607,7 @@ namespace XiangkouDesktop
             _btnKds.Enabled = ready;
             _btnCustomer.Enabled = ready;
             _btnRestart.Enabled = allowRestart;
-            if (_trayIcon != null) _trayIcon.Text = "巷口小馆 · " + label + " (:" + _port + ")";
+            if (_trayIcon != null) _trayIcon.Text = AppTitle + " · " + label + " (:" + _port + ")";
         }
 
         private async Task StartServiceAsync()
@@ -627,10 +639,9 @@ namespace XiangkouDesktop
                 // 每次打开自动生成/刷新当天日期命名的三端访问与凭据 txt 文本
                 WriteDailyCredentialsFile(envMap);
 
-                string serverEntry = Path.Combine(_backendDir, "dist", "server.js");
-                if (!File.Exists(serverEntry))
+                if (!File.Exists(_serverEntry))
                 {
-                    throw new FileNotFoundException("未找到编译后的后端服务文件：" + serverEntry + "，请先在 backend 目录执行 npm run build。");
+                    throw new FileNotFoundException("未找到编译后的后端服务文件：" + _serverEntry + "，请先在 backend 目录执行 npm run build。");
                 }
 
                 if (await ProbeHealthAsync(1000))
@@ -651,7 +662,7 @@ namespace XiangkouDesktop
                 var psi = new ProcessStartInfo
                 {
                     FileName = nodeExe,
-                    Arguments = "dist\\server.js",
+                    Arguments = "\"" + _serverEntry + "\"",
                     WorkingDirectory = _backendDir,
                     UseShellExecute = false,
                     CreateNoWindow = true,
@@ -664,7 +675,8 @@ namespace XiangkouDesktop
                 psi.EnvironmentVariables["TMP"] = _tmpDir;
                 psi.EnvironmentVariables["TMPDIR"] = _tmpDir;
 
-                AppendLog("=== 启动巷口小馆服务 (" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + ") ===");
+                RotateLogIfNeeded();
+                AppendLog("=== 启动巷口小馆 3.0 服务 (" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + ") ===");
                 var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
                 proc.OutputDataReceived += (s, ev) => { if (!string.IsNullOrEmpty(ev.Data)) AppendLog(ev.Data); };
                 proc.ErrorDataReceived += (s, ev) => { if (!string.IsNullOrEmpty(ev.Data)) AppendLog("[ERR] " + ev.Data); };
@@ -723,7 +735,7 @@ namespace XiangkouDesktop
 
                 if (_attachedExisting)
                 {
-                    StopExistingByPidFile();
+                    await Task.Run(() => StopExistingByPidFile());
                     _attachedExisting = false;
                 }
                 else
@@ -753,22 +765,40 @@ namespace XiangkouDesktop
 
         private void StopExistingByPidFile()
         {
-            try
+            int pid;
+            if (!int.TryParse(File.ReadAllText(_pidFile).Trim(), out pid) || pid <= 0)
+                throw new InvalidOperationException("无有效的门店服务进程号，已取消重启。");
+
+            using (var process = Process.GetProcessById(pid))
             {
-                if (!File.Exists(_pidFile)) return;
-                int pid;
-                if (int.TryParse(File.ReadAllText(_pidFile).Trim(), out pid))
-                {
-                    var p = Process.GetProcessById(pid);
-                    if (p != null && !p.HasExited && p.ProcessName.ToLowerInvariant().Contains("node"))
-                    {
-                        p.Kill();
-                        p.WaitForExit(3000);
-                    }
-                }
+                if (process.Handle == IntPtr.Zero || process.HasExited ||
+                    !string.Equals(process.ProcessName, "node", StringComparison.OrdinalIgnoreCase) ||
+                    !HasProjectServerCommandLine(pid))
+                    throw new InvalidOperationException("无法确认进程属于本门店服务，已取消重启。");
+
+                process.Kill();
+                if (!process.WaitForExit(3000)) throw new TimeoutException("等待旧服务退出超时。");
             }
-            catch { }
-            try { if (File.Exists(_pidFile)) File.Delete(_pidFile); } catch { }
+            File.Delete(_pidFile);
+        }
+
+        private bool HasProjectServerCommandLine(int pid)
+        {
+            using (var process = new ManagementObject("Win32_Process.Handle='" + pid + "'"))
+            {
+                string commandLine = process["CommandLine"] as string;
+                if (string.IsNullOrWhiteSpace(commandLine)) return false;
+                int count;
+                IntPtr args = NativeMethods.CommandLineToArgvW(commandLine, out count);
+                if (args == IntPtr.Zero) return false;
+                try
+                {
+                    if (count < 2) return false;
+                    string script = Marshal.PtrToStringUni(Marshal.ReadIntPtr(args, IntPtr.Size));
+                    return string.Equals(script.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar), _serverEntry, StringComparison.OrdinalIgnoreCase);
+                }
+                finally { NativeMethods.LocalFree(args); }
+            }
         }
 
         private void StopManagedProcess()
@@ -967,8 +997,8 @@ namespace XiangkouDesktop
                 sb.AppendLine();
                 sb.AppendLine("------------------------------------------------------------");
                 sb.AppendLine("【三、顾客扫码点单端（Customer H5）】");
-                sb.AppendLine("  本机预览地址：" + localBase + "/?t=A3");
-                sb.AppendLine("  手机扫码地址：" + lanBase + "/?t=A3   （可将 A3 改为 A1–B6，去掉 ?t= 进入打包）");
+                sb.AppendLine("  本机预览地址：" + localBase + "/");
+                sb.AppendLine("  手机扫码地址：" + lanBase + "/");
                 sb.AppendLine("  访问凭据    ：顾客扫码直接点单，无需密码。");
                 sb.AppendLine();
                 sb.AppendLine("------------------------------------------------------------");
@@ -993,7 +1023,7 @@ namespace XiangkouDesktop
                 BeginInvoke(new Action(UpdateLanUrls));
                 return;
             }
-            _lanCustomerUrl.Text = "http://" + _lanIp + ":" + _port + "/?t=A3";
+            _lanCustomerUrl.Text = "http://" + _lanIp + ":" + _port + "/";
             _lanKdsUrl.Text = "http://" + _lanIp + ":" + _port + "/kds/start";
         }
 
@@ -1069,7 +1099,7 @@ namespace XiangkouDesktop
             {
                 try
                 {
-                    var req = (HttpWebRequest)WebRequest.Create(LocalUrl("/api/menu"));
+                    var req = (HttpWebRequest)WebRequest.Create(LocalUrl("/api/health"));
                     req.Method = "GET";
                     req.Timeout = timeoutMs;
                     req.ReadWriteTimeout = timeoutMs;
@@ -1137,6 +1167,18 @@ namespace XiangkouDesktop
             }
         }
 
+        private void RotateLogIfNeeded()
+        {
+            lock (_logLock)
+            {
+                Directory.CreateDirectory(_logDir);
+                if (!File.Exists(_logFile) || new FileInfo(_logFile).Length <= 5L * 1024 * 1024) return;
+                string backup = _logFile + ".1";
+                if (File.Exists(backup)) File.Replace(_logFile, backup, null);
+                else File.Move(_logFile, backup);
+            }
+        }
+
         private void AppendLog(string line)
         {
             lock (_logLock)
@@ -1201,34 +1243,28 @@ namespace XiangkouDesktop
                 }
                 catch { }
 
-                if (!createdNew)
+                using (showEvent)
                 {
-                    if (showEvent != null)
+                    if (!createdNew)
                     {
-                        try { showEvent.Set(); } catch { }
+                        if (showEvent != null) showEvent.Set();
+                        return;
                     }
-                    return;
-                }
 
-                var form = new LauncherForm(rootDir, selfTestRestart);
-
-                if (showEvent != null)
-                {
-                    var watcher = new Thread(() =>
+                    using (var form = new LauncherForm(rootDir, selfTestRestart))
+                    using (var watcher = new System.Windows.Forms.Timer { Interval = 250 })
                     {
-                        while (!form.IsDisposed)
+                        if (showEvent != null)
                         {
-                            if (showEvent.WaitOne(500))
+                            watcher.Tick += (sender, e) =>
                             {
-                                form.ShowAndActivate();
-                            }
+                                if (!form.IsDisposed && showEvent.WaitOne(0)) form.ShowAndActivate();
+                            };
+                            watcher.Start();
                         }
-                    }) { IsBackground = true };
-                    watcher.Start();
+                        Application.Run(form);
+                    }
                 }
-
-                Application.Run(form);
-                if (showEvent != null) showEvent.Dispose();
             }
         }
     }

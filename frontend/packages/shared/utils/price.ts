@@ -6,7 +6,8 @@ export function formatPrice(fen: number, elder = false) {
   if (fen === 0) return elder ? '不要钱' : '免费'
   return elder ? yuan(fen) + ' 元' : '¥ ' + yuan(fen)
 }
-export const sum = (items: CartItem[]) => items.reduce((a, b) => a + b.qty * b.price, 0)
+export const netQty = (item: CartItem) => Math.max(0, item.qty - (item.refundedQty ?? 0))
+export const sum = (items: CartItem[]) => items.reduce((a, b) => a + netQty(b) * b.price, 0)
 export const lineKey = (item: CartItem) => JSON.stringify([item.dishId, item.specKey, item.remark])
 export const specText = (key: string) => (key === 'default' ? '' : key.split('|').join(' · '))
 export const detail = (item: CartItem) => [specText(item.specKey), item.remark].filter(Boolean).join(' · ')
@@ -19,7 +20,7 @@ export function quote(
   remark = '',
   ai = false,
 ): CartItem | undefined {
-  if (!d || d.soldOut || !d.visible || !Number.isInteger(qty) || qty < 1 || qty > 99) return
+  if (!d || d.soldOut || (d.stock != null && qty > d.stock) || !d.visible || !Number.isInteger(qty) || qty < 1 || qty > 99) return
   const key = specKey === 'default' ? defaults(d) : specKey
   const choices = key === 'default' ? [] : key.split('|')
   if (choices.length !== d.specs.length) return

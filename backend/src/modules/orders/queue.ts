@@ -4,7 +4,7 @@ import { ApiError } from '../../infra/errors.js'
 
 export const pending = ['submitted', 'received', 'cooking']
 export const active = [...pending, 'ready']
-function estimate(orderNo: string, ahead: number, store: StoreConfig) {
+export function estimate(orderNo: string, ahead: number, store: StoreConfig) {
   const etaMin = store.stoves && store.cookMinutes ? Math.ceil(ahead / store.stoves) * store.cookMinutes
     : store.baseMinutes + store.minutesPerOrder * ahead
   return { orderNo, ahead, etaMin }

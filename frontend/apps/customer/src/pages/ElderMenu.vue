@@ -12,7 +12,7 @@ import ModeSwitch from '../components/biz/ModeSwitch.vue'
 import { computed, ref, watch } from 'vue'
 import { WifiOff, Soup } from 'lucide-vue-next'
 import { useShop } from '../store'
-import { tr } from '../feedback'
+import { tr, pulseText } from '../feedback'
 import { router } from '../router'
 const s = useShop(),
   active = ref(1),
@@ -85,6 +85,7 @@ function select(id: number) {
     </div>
     <div class="dock stack compact" v-if="s.shop.open">
       <XNoticeBar v-if="s.removed" type="warn">{{ s.removed }}</XNoticeBar>
+      <p v-if="pulseText(s.pulse)" class="kitchen-line">{{ pulseText(s.pulse) }}</p>
       <div class="bill between">
         <template v-if="s.count"
           ><div>{{ tr('ui.elderCart', { n: s.cart.length }) }} <XPrice :fen="s.total" size="xl" /></div>
@@ -120,6 +121,7 @@ nav {
   padding: var(--sp-2) var(--sp-3);
   gap: var(--sp-1);
 }
+nav { overflow-x: auto; }
 nav button {
   min-height: var(--hit);
   border: var(--hairline);
@@ -127,7 +129,7 @@ nav button {
   font-size: var(--fs-body-l);
   padding-inline: var(--sp-1);
   white-space: nowrap;
-  flex-basis: 0;
+  flex: 1 0 auto;
 }
 nav button[aria-selected='true'] {
   color: var(--paper);
@@ -148,6 +150,12 @@ nav button[aria-selected='true'] {
   border-top: var(--hairline);
   box-shadow: var(--shadow-float);
   z-index: 6;
+}
+.kitchen-line {
+  font-size: var(--fs-body-l);
+  color: var(--ink-2);
+  text-align: center;
+  margin: 0;
 }
 .bill {
   min-height: 64px;

@@ -7,10 +7,21 @@ import { ModelError, type LlmClient, type Connection, type ModelErrorReason } fr
 import { probePrompt } from './prompts.js'
 import { scrub, safeData } from './streamFilter.js'
 
+function isBlockedHost(hostname: string) {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  if (host === 'metadata.google.internal' || host === '169.254.169.254' || host.startsWith('169.254.')) return true
+  if (host.startsWith('fe80:') || host.startsWith('fc') || host.startsWith('fd')) return true
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_LOCAL_LLM !== 'true') {
+    if (host === 'localhost' || host === '::1' || host === '0.0.0.0' || host.startsWith('127.')) return true
+    if (host.startsWith('10.') || host.startsWith('192.168.') || /^172\.(?:1[6-9]|2\d|3[01])\./.test(host)) return true
+  }
+  return false
+}
+
 const configSchema = z.object({ provider: z.string().trim().min(1).max(100), model: z.string().trim().min(1).max(160),
   baseUrl: z.string().trim().max(2048).refine(s => {
     const url = URL.parse(s)
-    return /^https?:\/\//i.test(s) && url && !url.username && !url.password && !url.search && !url.hash
+    return /^https?:\/\//i.test(s) && url && !url.username && !url.password && !url.search && !url.hash && !isBlockedHost(url.hostname)
   }), temperature: z.number().min(0).max(2).default(0.4), apiKey: z.string().trim().max(8192).optional() })
 const where = { id: 1 }
 const probeErrors: Record<ModelErrorReason, string> = {

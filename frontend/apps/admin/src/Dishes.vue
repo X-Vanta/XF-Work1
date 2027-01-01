@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed,ref,watch,onUnmounted} from 'vue'
 import {GripVertical,Search,MoreHorizontal} from 'lucide-vue-next'
+import {ElMessageBox} from 'element-plus'
 import {t,yuan,type Dish} from '@xiangkou/shared'
 import {useAdmin} from './store'
 import {clone,confirmAction,reorder,notice} from './utils'
@@ -29,6 +30,16 @@ async function batch(patch:Partial<Dish>){
  const ids=selected.value.map(d=>d.id)
  if(await s.save(m=>m.dishes.forEach(d=>{if(ids.includes(d.id))Object.assign(d,patch)}),t('admin.synced')))selected.value=[]
 }
+function neighbor(dish:Dish,step:number){
+ const group=rows.value.filter(item=>item.categoryId===dish.categoryId)
+ return group[group.findIndex(item=>item.id===dish.id)+step]
+}
+function move(dish:Dish,step:number){const next=neighbor(dish,step);if(next){drag.value=dish.id;drop(next)}}
+async function restock(dish:Dish){
+ const result=await ElMessageBox.prompt('输入补货后的今日余量（1–9999 份）',dish.name+' · 补货',{inputPattern:/^[1-9][0-9]{0,3}$/,inputErrorMessage:'请输入有效份数'}).catch(()=>null)
+ if(result)await s.patch(dish,{stock:Number(result.value),soldOut:false})
+}
+function stockLabel(dish:Dish){return dish.stock==null?'不限量':'余 '+dish.stock+' 份'}
 function drop(d:Dish){
  const source=drag.value;drag.value=0
  if(!source||source===d.id)return
@@ -48,7 +59,8 @@ function drop(d:Dish){
 <p v-if="!rows.length">没有匹配的菜品</p>
 <article v-for="d in rows" :key="d.id" class="card row" :class="rowClass({row:d})">
 <div class="thumb"><img v-if="d.image" :src="d.thumbnail||d.image" alt=""/><template v-else>{{d.name[0]}}</template></div>
-<div class="grow"><h3>{{d.name}}</h3><InlinePrice :dish="d"/></div><div><SoldOutSwitch :dish="d"/><button style="display:block;width:100%" @click="create(d)">编辑</button></div>
+<div class="grow"><h3>{{d.name}}</h3><InlinePrice :dish="d"/><p>{{stockLabel(d)}}</p><el-button @click="restock(d)">补货</el-button>
+<div><el-button :disabled="!neighbor(d,-1)" @click="move(d,-1)">上移</el-button><el-button :disabled="!neighbor(d,1)" @click="move(d,1)">下移</el-button></div></div><div><SoldOutSwitch :dish="d"/><button style="display:block;width:100%" @click="create(d)">编辑</button></div>
 </article>
 </template>
 <template v-else>
@@ -60,6 +72,8 @@ function drop(d:Dish){
 </div></template></el-table-column>
 <el-table-column label="分类" prop="category" width="94"/>
 <el-table-column label="价格" align="right" width="132"><template #default="{row}"><InlinePrice :dish="row"/><small class="ellipsis">{{extra(row)}}</small></template></el-table-column>
+<el-table-column label="今日余量" width="124"><template #default="{row}">{{stockLabel(row)}} <el-button text @click="restock(row)">补货</el-button></template></el-table-column>
+<el-table-column label="排序" width="138"><template #default="{row}"><el-button text :disabled="!neighbor(row,-1)" @click="move(row,-1)">上移</el-button><el-button text :disabled="!neighbor(row,1)" @click="move(row,1)">下移</el-button></template></el-table-column>
 <el-table-column label="售罄" align="center" width="112"><template #default="{row}"><SoldOutSwitch :dish="row"/></template></el-table-column>
 <el-table-column label="上架" width="72"><template #default="{row}"><el-switch style="--el-switch-on-color:var(--ink)" :aria-label="row.name+'上架'" :model-value="row.visible" @change="s.patch(row,{visible:!row.visible})"/></template></el-table-column>
 <el-table-column label="今日销量" width="94" align="right"><template #default="{row}"><span class="num">{{s.hot.find(([n])=>n===row.name)?.[1]??'—'}}</span></template></el-table-column>

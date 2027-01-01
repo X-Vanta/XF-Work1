@@ -1,5 +1,11 @@
 import { useMock, request } from './http'
-import type { CartPatch, ChatRequest } from '../types'
+import type { CartPatch, ChatRequest, StoreSettings } from '../types'
+
+type VoicePrefs = Pick<StoreSettings, 'voiceRate' | 'voiceName'>
+let voicePrefs: VoicePrefs = {}
+export function setVoicePrefs(settings: VoicePrefs) {
+  voicePrefs = { voiceRate: settings.voiceRate, voiceName: settings.voiceName }
+}
 
 export interface Recognition {
   text: string
@@ -147,7 +153,7 @@ export function speak(text: string, url?: string): Promise<boolean> {
       }
       const u = new SpeechSynthesisUtterance(text)
       u.lang = 'zh-CN'
-      let settings:{voiceRate?:number;voiceName?:string}={}
+      let settings = voicePrefs
       if(useMock)try{settings=JSON.parse(localStorage.getItem('xiangkou:menu')??'{}').settings??{}}catch{/* default voice */}
       u.rate = settings.voiceRate??0.9
       const voice=speechSynthesis.getVoices().find(v=>v.name===settings.voiceName)

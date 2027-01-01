@@ -8,12 +8,13 @@ import type { Order, SocketPayloads } from '../../shared/types.js'
 import { detail, yuan } from '../../shared/price.js'
 
 const channels = ['wecom', 'feishu'] as const
-const kinds = ['新单', '叫店员', '超时'] as const
+const defaultKinds = ['新单', '叫店员', '超时'] as const
+const kinds = ['新单', '叫店员', '超时', '催单'] as const
 const address = z.string().trim().max(2048)
 const config = z.strictObject({ wecom: address, feishu: address,
-  events: z.array(z.enum(kinds)).max(3).refine(items => new Set(items).size === items.length) })
+  events: z.array(z.enum(kinds)).max(4).refine(items => new Set(items).size === items.length) })
 const test = z.strictObject({ kind: z.enum(channels), url: address })
-const defaults = { wecomEnc: '', feishuEnc: '', eventsJson: JSON.stringify(kinds) }
+const defaults = { wecomEnc: '', feishuEnc: '', eventsJson: JSON.stringify(defaultKinds) }
 const tableName = (table: string) => table === 'takeaway' ? '打包' : table + ' 桌'
 
 export class Notifications {
@@ -63,17 +64,22 @@ export class Notifications {
 
   private async dispatch(event: typeof kinds[number], card: Card) {
     const row = await this.db.notificationConfig.findUnique({ where: { id: 1 } })
-    if (!row || !JSON.parse(row.eventsJson).includes(event)) return
+    if (!row) return
+    let enabled: string[] = []
+    try { enabled = JSON.parse(row.eventsJson) } catch { return }
+    if (!enabled.includes(event)) return
     await Promise.all(channels.map(async kind => {
       const value = kind === 'wecom' ? row.wecomEnc : row.feishuEnc
       if (!value) return
       try { await sendCard(kind, this.unseal(value), card, this.fetchImpl) }
-      catch { this.log.warn({ event, kind }, '群通知未送达') }
+      catch (err) { this.log.warn({ event, kind, err: err instanceof Error ? err.message : 'unknown' }, '群通知未送达') }
     }))
   }
 
   private enqueue(event: typeof kinds[number], card: Card) {
-    const task = this.dispatch(event, card).catch(() => { this.log.warn({ event }, '无法读取群通知配置') })
+    const task = this.dispatch(event, card).catch(err => {
+      this.log.warn({ event, err: err instanceof Error ? err.message : 'unknown' }, '无法读取群通知配置')
+    })
     this.pending.add(task)
     void task.finally(() => this.pending.delete(task))
   }
@@ -86,6 +92,12 @@ export class Notifications {
   }
   staff(call: SocketPayloads['staff:call']) {
     this.enqueue('叫店员', { title: '叫店员 · ' + tableName(call.table), lines: [call.orderNo ?? '请到桌边协助顾客'] })
+  }
+  remind(r: SocketPayloads['order:reminded']) {
+    this.enqueue('催单', {
+      title: '顾客催单 · ' + tableName(r.table) + ' · 取餐号 ' + r.pickupNo,
+      lines: [r.orderNo, '已第 ' + r.count + ' 次催单，请后厨优先核对出餐进度'],
+    })
   }
   timeout(order: Pick<Order, 'orderNo' | 'table' | 'pickupNo'>, minutes: number) {
     this.enqueue('超时', { title: '制作超时 · ' + tableName(order.table) + ' · 取餐号 ' + order.pickupNo,

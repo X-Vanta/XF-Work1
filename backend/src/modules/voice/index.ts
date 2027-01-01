@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
@@ -11,7 +11,45 @@ import { scrub } from '../ai/streamFilter.js'
 
 const limit = (max: number) => ({ config: { rateLimit: { max, timeWindow: 60000 } } })
 const maxBytes = 1024 * 1024
+const maxTtsFiles = 200
+const maxTtsBytes = 50 * 1024 * 1024
 const textBody = z.object({ text: z.string().trim().min(1).refine(s => [...s].length <= 300) })
+
+async function pruneTtsCache(dir: string) {
+  try {
+    const names = (await readdir(dir)).filter(n => n.endsWith('.mp3'))
+    if (names.length <= maxTtsFiles) {
+      let total = 0
+      const stats = await Promise.all(names.map(async name => {
+        const s = await stat(join(dir, name)).catch(() => undefined)
+        return s ? { name, size: s.size, mtimeMs: s.mtimeMs } : undefined
+      }))
+      const valid = stats.filter((s): s is { name: string; size: number; mtimeMs: number } => Boolean(s))
+      total = valid.reduce((a, b) => a + b.size, 0)
+      if (total <= maxTtsBytes) return
+      valid.sort((a, b) => a.mtimeMs - b.mtimeMs)
+      while (valid.length && total > maxTtsBytes) {
+        const oldest = valid.shift()!
+        await rm(join(dir, oldest.name), { force: true })
+        total -= oldest.size
+      }
+      return
+    }
+    const stats = (await Promise.all(names.map(async name => {
+      const s = await stat(join(dir, name)).catch(() => undefined)
+      return s ? { name, size: s.size, mtimeMs: s.mtimeMs } : undefined
+    }))).filter((s): s is { name: string; size: number; mtimeMs: number } => Boolean(s))
+    stats.sort((a, b) => a.mtimeMs - b.mtimeMs)
+    let total = stats.reduce((a, b) => a + b.size, 0)
+    while (stats.length > maxTtsFiles || total > maxTtsBytes) {
+      const oldest = stats.shift()
+      if (!oldest) break
+      await rm(join(dir, oldest.name), { force: true })
+      total -= oldest.size
+    }
+  } catch { /* 清理失败不影响语音合成 */ }
+}
+
 export function voiceRoutes(app: FastifyInstance, ai: AiService, root: string, injected?: VoiceProvider) {
   const db = ai.db, cloud = cloudVoice(), dir = join(root, 'tts')
   async function options(): Promise<VoiceOptions> {
@@ -31,6 +69,7 @@ export function voiceRoutes(app: FastifyInstance, ai: AiService, root: string, i
     try {
       await writeFile(tmp, audio, { signal })
       await rename(tmp, path)
+      void pruneTtsCache(dir)
     } finally { await rm(tmp, { force: true }) }
     return url
   }

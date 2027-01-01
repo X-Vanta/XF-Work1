@@ -1,6 +1,8 @@
 ﻿$ErrorActionPreference = 'Stop'
 
-$env:TEMP = 'E:\AntigravityData\.tmp'
+if ([string]::IsNullOrWhiteSpace($env:TEMP)) { $env:TEMP = $env:TMP }
+if ([string]::IsNullOrWhiteSpace($env:TEMP)) { $env:TEMP = $env:TMPDIR }
+if ([string]::IsNullOrWhiteSpace($env:TEMP)) { $env:TEMP = Join-Path $PSScriptRoot '..\backend\data\.tmp' }
 $env:TMP = $env:TEMP
 $env:TMPDIR = $env:TEMP
 [void][IO.Directory]::CreateDirectory($env:TEMP)
@@ -30,6 +32,7 @@ if (-not (Test-Path $csc)) {
   /reference:System.dll `
   /reference:System.Core.dll `
   /reference:System.Drawing.dll `
+  /reference:System.Management.dll `
   /reference:System.Windows.Forms.dll `
   $srcFile
 

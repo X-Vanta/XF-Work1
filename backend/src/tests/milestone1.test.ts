@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, rm, readFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join, resolve, dirname } from 'node:path'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { buildApp } from '../app.js'
@@ -8,7 +9,7 @@ import { categories, initialMenu, settings, tables } from '../shared/initialMenu
 import { dictionary } from '../shared/wordFilter.js'
 import type { Menu, Dictionary } from '../shared/types.js'
 
-const root = resolve('E:/AntigravityData/.tmp')
+const root = resolve(process.env.TEMP || process.env.TMP || tmpdir())
 const base = join(root, 'xiangkou-m1-test-' + randomUUID())
 const file = base + '.db'
 const uploadsDir = base + '-uploads'
@@ -37,7 +38,9 @@ function session(res: { headers: { 'set-cookie'?: string | string[] } }) {
 beforeAll(async () => {
   vi.stubEnv('NODE_ENV', 'test')
   await mkdir(root, { recursive: true })
-  for (const key of ['INIT_ADMIN_USER', 'INIT_ADMIN_PASS', 'INIT_KDS_PIN']) vi.stubEnv(key, undefined)
+  vi.stubEnv('INIT_ADMIN_USER', credentials.username)
+  vi.stubEnv('INIT_ADMIN_PASS', credentials.password)
+  vi.stubEnv('INIT_KDS_PIN', '1234')
   app = await buildApp({ databaseUrl: 'file:' + file, uploadsDir, secret: randomUUID(),
     events: { publish: (name, data) => events.push([name, data]) } })
   app.get('/api/check-kitchen', { onRequest: app.auth.requireKdsOrAdmin }, async () => ({ ok: true }))

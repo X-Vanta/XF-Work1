@@ -2,15 +2,17 @@ import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { spawn } from 'node:child_process'
-import { mkdir, rm, access } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { mkdir, mkdtemp, rm, access } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const here = resolve(fileURLToPath(new URL('.', import.meta.url)))
 const backend = resolve(here, '../..')
 const repo = resolve(backend, '..')
 const frontend = join(repo, 'frontend')
-const tempRoot = join('E:/AntigravityData/.tmp', `xiangkou-e2e-${Date.now()}-${process.pid}`)
+const tempBase = resolve(process.env.TEMP || process.env.TMP || tmpdir())
+const tempRoot = await mkdtemp(join(tempBase, 'xiangkou-e2e-'))
 const dbFile = join(tempRoot, 'xiangkou.db')
 const uploads = join(tempRoot, 'uploads')
 const secret = 'xiangkou-e2e-secret-012345678901234567890123'
@@ -20,6 +22,13 @@ let appProcess
 let browser
 let expectingCheckoutConflict = false
 const contexts = []
+const dailyInsight = {
+  headline: '堂食经营复盘',
+  highlights: ['面食已有堂食成交。'],
+  prepAdvice: ['开餐前核对面条余量。'],
+  operationsAdvice: ['按小时订单分布安排人手。'],
+  menuAdvice: ['观察牛肉拉面的复购情况。'],
+}
 
 async function freePort() {
   const server = createServer()
@@ -121,7 +130,10 @@ async function startLlm() {
         body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
       } catch {}
       if (!body.stream) {
-        const reply = '你好，想吃点什么？'
+        const isReview = body.messages?.some(message =>
+          message.role === 'user' && message.content.includes('今日全店经营复盘') && message.content.includes('牛肉拉面'),
+        )
+        const reply = isReview ? JSON.stringify(dailyInsight) : '你好，想吃点什么？'
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
         res.end(
           JSON.stringify({
@@ -147,6 +159,9 @@ async function startLlm() {
 async function waitForHttp(url, predicate, timeout = 30000) {
   const started = Date.now()
   while (Date.now() - started < timeout) {
+    if (appProcess.exitCode !== null || appProcess.signalCode !== null) {
+      throw new Error(`Backend exited before readiness: ${appProcess.exitCode ?? appProcess.signalCode}`)
+    }
     try {
       const response = await fetch(url)
       if (predicate(response)) return response
@@ -163,6 +178,7 @@ async function createDeviceContext(viewport) {
     const playwright = await import(pathToFileURL(playwrightPath).href)
     browser = await playwright.chromium.launch({
       headless: true,
+      executablePath: process.env.CHROMIUM_PATH,
       args: [
         '--disable-gpu',
         '--disable-crash-reporter',
@@ -215,12 +231,103 @@ async function waitText(page, str, timeout = 15000) {
 
 async function holdKdsButton(page, name) {
   const el = page.getByRole('button', { name, exact: true }).filter({ visible: true }).first()
-  await el.scrollIntoViewIfNeeded()
-  const handle = await el.elementHandle()
-  await handle.dispatchEvent('pointerdown', { button: 0 })
-  await page.waitForTimeout(220)
-  await handle.dispatchEvent('pointerup', { button: 0 })
-  await page.waitForTimeout(150)
+  await el.click({ delay: 220 })
+}
+
+async function checkKitchenStock(kds, customer) {
+  const dish = customer.locator('.dish').filter({ hasText: '牛肉拉面' })
+  const drawer = kds.getByRole('dialog', { name: '估清菜品' })
+  const toggle = drawer.getByRole('button', { name: /牛肉拉面/ })
+  await dish.getByText('选规格').waitFor()
+  await kds.getByRole('button', { name: /^估清 ·/ }).click()
+  await drawer.waitFor()
+  await toggle.getByText('按住估清').waitFor()
+  await toggle.click({ delay: 220 })
+  await toggle.getByText('按住恢复').waitFor()
+  await dish.getByText('今日已售完').waitFor({ timeout: 5000 })
+  const picture = await dish.locator('.picture.sold').elementHandle()
+  await customer.waitForFunction(element => getComputedStyle(element).filter === 'grayscale(1)', picture)
+  await toggle.click({ delay: 220 })
+  await toggle.getByText('按住估清').waitFor()
+  await dish.getByText('选规格').waitFor({ timeout: 5000 })
+  await customer.waitForFunction(element => getComputedStyle(element).filter === 'none', picture)
+  await drawer.getByRole('button', { name: '关闭', exact: true }).click()
+  await drawer.waitFor({ state: 'hidden' })
+}
+
+async function checkAlerts(customer, kds) {
+  const banner = kds.getByRole('status').getByRole('button').filter({ hasText: 'A3 桌' })
+  const ticket = kds.locator('.ticket').filter({ hasText: '牛肉拉面' })
+  await clickButton(customer, '催一下单')
+  await waitText(customer, '已催单 1 次')
+  assert.ok(await customer.getByRole('button', { name: /已催 \d+s/ }).isDisabled())
+  const reminder = banner.filter({ hasText: '顾客催单 ×1' })
+  await reminder.waitFor({ timeout: 5000 })
+  await ticket.getByText('催单 ×1', { exact: true }).waitFor({ timeout: 5000 })
+  await reminder.click()
+  await reminder.waitFor({ state: 'hidden' })
+  await ticket.getByText('催单 ×1', { exact: true }).waitFor()
+  await clickButton(customer, '叫店员')
+  const call = banner.filter({ hasText: '呼叫服务员' })
+  await call.waitFor({ timeout: 5000 })
+  await call.click()
+  await call.waitFor({ state: 'hidden' })
+}
+
+async function transferTable(admin, customer, kds, base) {
+  await admin.goto(`${base}/admin/orders`, { waitUntil: 'domcontentloaded' })
+  const row = admin.getByRole('row').filter({ hasText: '牛肉拉面' })
+  await row.getByText('A3 桌').waitFor()
+  await clickButton(row, '详情')
+  const drawer = admin.getByRole('dialog', { name: '订单详情' })
+  await waitText(drawer, '催单 1 次')
+  await drawer.locator('.el-select__wrapper').click()
+  await admin.getByRole('option', { name: 'A1 桌', exact: true }).click()
+  await clickButton(drawer, '换桌')
+  await waitText(admin, '确认换到 A1 桌')
+  await clickButton(admin, '确定')
+  await row.getByText('A1 桌').waitFor()
+  await waitText(customer, '换桌：A3 桌 → A1 桌', 5000)
+  assert.equal(await customer.evaluate(() => sessionStorage.table), 'A1')
+  await kds.locator('.ticket').filter({ hasText: '牛肉拉面' }).getByText('A1 桌').waitFor({ timeout: 5000 })
+}
+
+async function checkDashboard(admin, base) {
+  await admin.goto(`${base}/admin/`, { waitUntil: 'domcontentloaded' })
+  await waitText(admin, 'AI 点单渗透率')
+  await waitText(admin, '后厨平均出餐耗时')
+  await waitText(admin, '24 小时订单分布')
+  const hours = admin.locator('.hours > div')
+  assert.equal(await hours.count(), 24)
+  assert.equal(await hours.locator('small:first-child').allTextContents().then(values => values.join('')), '1')
+  const categories = admin.locator('section').filter({ has: admin.getByRole('heading', { name: /分类营收占比/ }) })
+  await waitText(categories, '面食')
+  await waitText(categories, '¥ 21')
+  const advisor = admin.locator('.advisor')
+  await waitText(advisor, 'AI 经营参谋')
+  const [response] = await Promise.all([
+    admin.waitForResponse(`${base}/api/ai/insights`),
+    clickButton(advisor, '今日复盘'),
+  ])
+  assert.equal(response.status(), 200)
+  assert.equal((await response.json()).source, 'llm')
+  await advisor.getByRole('heading', { name: dailyInsight.headline }).waitFor()
+  for (const line of Object.values(dailyInsight).flat()) await waitText(advisor, line)
+}
+
+async function checkBackup(admin, base) {
+  const response = await admin.evaluate(async () => {
+    const result = await fetch('/api/admin/backup/export')
+    const bytes = new Uint8Array(await result.arrayBuffer())
+    return {
+      status: result.status,
+      disposition: result.headers.get('content-disposition'),
+      signature: String.fromCharCode(...bytes.subarray(0, 16)),
+    }
+  })
+  assert.equal(response.status, 200)
+  assert.match(response.disposition ?? '', /^attachment;.*\.db/)
+  assert.equal(response.signature, 'SQLite format 3\0')
 }
 
 async function pageApi(page, path, init = {}) {
@@ -250,6 +357,7 @@ async function main() {
   const env = {
     ...process.env,
     NODE_ENV: 'production',
+    DOTENV_CONFIG_PATH: join(tempRoot, '.env'),
     HOST: '127.0.0.1',
     PORT: String(port),
     APP_SECRET: secret,
@@ -260,6 +368,7 @@ async function main() {
     INIT_ADMIN_USER: 'admin',
     INIT_ADMIN_PASS: adminPass,
     INIT_KDS_PIN: kdsPin,
+    ALLOW_LOCAL_LLM: 'true',
     LLM_PROVIDER: '自定义',
     LLM_BASE_URL: `http://127.0.0.1:${llmPort}/v1`,
     LLM_MODEL: 'local-openai-e2e',
@@ -269,14 +378,16 @@ async function main() {
   appProcess = spawn(process.execPath, ['dist/server.js'], {
     cwd: backend,
     env,
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: 'ignore',
   })
-  const serverLogs = []
-  appProcess.stdout.on('data', chunk => serverLogs.push(String(chunk)))
-  appProcess.stderr.on('data', chunk => serverLogs.push(String(chunk)))
 
   const base = `http://127.0.0.1:${port}`
   await waitForHttp(`${base}/api/menu`, res => res.status === 200)
+  const health = await fetch(`${base}/api/health`)
+  assert.equal(health.status, 200)
+  const probe = await health.json()
+  assert.equal(probe.ok, true)
+  assert.equal(probe.version, '3.0.0')
 
   // 验证 /api 未命中路径严格返回 404 JSON，不落入前端 SPA HTML
   const notFoundRes = await fetch(`${base}/api/not-found`)
@@ -315,6 +426,7 @@ async function main() {
   await customer.goto(`${base}/?t=A3`, { waitUntil: 'domcontentloaded' })
   await customer.getByRole('radio').filter({ hasText: '堂食' }).click()
   await waitText(customer, '牛肉拉面')
+  await checkKitchenStock(kds, customer)
 
   // 4. 后台实时售罄开关 + 行内改价 → 顾客端无需刷新实时置灰与更新价格
   await admin.goto(`${base}/admin/dishes`, { waitUntil: 'domcontentloaded' })
@@ -384,19 +496,29 @@ async function main() {
   await customer.goto(`${base}/checkout`, { waitUntil: 'domcontentloaded' })
   await waitText(customer, '确认下单')
 
-  // 顾客停留在结账页时，后台将牛肉拉面改为 ¥ 21（2100 分）
-  const patchRes = await pageApi(admin, '/dishes/1', {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ price: 2100 }),
-  })
-  assert.equal(patchRes.status, 200)
-
+  const submitUrl = `${base}/api/orders`
+  let patchRes
+  await customer.route(submitUrl, async route => {
+    patchRes = await pageApi(admin, '/dishes/1', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ price: 2100 }),
+    })
+    await route.continue()
+  }, { times: 1 })
   expectingCheckoutConflict = true
-  await clickButton(customer, '确认下单')
+  const [conflict] = await Promise.all([customer.waitForResponse(submitUrl), clickButton(customer, '确认下单')])
+  assert.equal(patchRes.status, 200)
+  assert.equal(conflict.status(), 409)
+  assert.equal((await conflict.json()).code, 'PRICE_CHANGED')
+  const orderKey = conflict.request().headers()['idempotency-key']
+  assert.ok(orderKey)
   await waitText(customer, '有菜的价格刚刚调整了')
   expectingCheckoutConflict = false
-  await clickButton(customer, '按新价格下单')
+  const [accepted] = await Promise.all([customer.waitForResponse(submitUrl), clickButton(customer, '按新价格下单')])
+  assert.equal(accepted.status(), 201)
+  assert.equal(accepted.request().headers()['idempotency-key'], orderKey)
+  assert.equal((await accepted.json()).order.totalFen, 2100)
   await customer.waitForURL(/\/order\/\d{8}-\d{3}$/, { timeout: 15000 })
   const orderNo = customer.url().split('/').pop()
   assert.ok(orderNo)
@@ -408,6 +530,11 @@ async function main() {
   const ackSeconds = Number(ackLine.match(/(\d+\.\d) 秒/)?.[1] ?? '99')
   assert.ok(ackSeconds < 5, `Expected KDS ack < 5s, got ${ackLine}`)
 
+  await checkAlerts(customer, kds)
+  await transferTable(admin, customer, kds, base)
+  const estimateDrawer = kds.getByRole('dialog', { name: '估清菜品' })
+  if (await estimateDrawer.isVisible()) await estimateDrawer.getByRole('button', { name: '关闭', exact: true }).click()
+  await estimateDrawer.waitFor({ state: 'hidden' })
   await holdKdsButton(kds, '开始做')
   await waitText(customer, '正在做')
   await holdKdsButton(kds, '出餐')
@@ -423,8 +550,12 @@ async function main() {
     ),
   )
   await clickButton(kds, '关闭预览')
+  await kds.getByRole('button', { name: '关闭订单', exact: true }).click()
   await kds.keyboard.press('Escape')
   await holdKdsButton(kds, '已取')
+  await kds.locator('.ticket.ready').waitFor({ state: 'hidden' })
+  await checkDashboard(admin, base)
+  await checkBackup(admin, base)
 
   // 8. 后台 A04「AI 写描述」SSE 流式生成（按句自动剔除违禁词）+ 违禁词保存拦截 + A09 热更新 + A10 设置与动态 OG
   await admin.goto(`${base}/admin/dishes`, { waitUntil: 'domcontentloaded' })
@@ -490,20 +621,22 @@ async function main() {
   assert.deepEqual(allErrors, [], `Unexpected browser errors:\n${allErrors.join('\n')}`)
 
   console.log(
-    `REAL-STACK E2E PASSED: order=${orderNo}, kdsAck=${ackSeconds.toFixed(1)}s, contexts=3, aiStream=ok, wordFilter=ok, ogMeta=ok, zeroConsoleErrors=ok`,
+    `REAL-STACK E2E PASSED: version=${probe.version}, order=${orderNo}, kdsAck=${ackSeconds.toFixed(1)}s, contexts=3, stock=ok, alerts=ok, transfer=ok, insights=ok, backup=ok, aiStream=ok, wordFilter=ok, ogMeta=ok, zeroConsoleErrors=ok`,
   )
 }
 
 async function closeAll() {
   for (const ctx of contexts) await ctx.close().catch(() => {})
   if (browser) await browser.close().catch(() => {})
-  if (appProcess && !appProcess.killed) {
+  if (appProcess && appProcess.exitCode === null && appProcess.signalCode === null) {
+    const exited = once(appProcess, 'exit')
+    const forceStop = setTimeout(() => appProcess.kill('SIGKILL'), 3000)
     appProcess.kill('SIGTERM')
-    await Promise.race([once(appProcess, 'exit'), new Promise(r => setTimeout(r, 3000))]).catch(() => {})
-    if (!appProcess.killed) appProcess.kill('SIGKILL')
+    await exited.finally(() => clearTimeout(forceStop))
   }
   if (llmServer) await new Promise(resolveClose => llmServer.close(resolveClose))
-  await rm(tempRoot, { recursive: true, force: true, maxRetries: 5 }).catch(() => {})
+  assert.equal(dirname(tempRoot), tempBase)
+  await rm(tempRoot, { recursive: true, force: true, maxRetries: 5 })
 }
 
 process.on('SIGINT', async () => {

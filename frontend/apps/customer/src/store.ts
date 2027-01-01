@@ -10,15 +10,19 @@ import {
   visibleDishes,
   lineKey,
   speak,
+  setVoicePrefs,
   type Menu,
   type CartItem,
   type CartPatch,
   type DineType,
   type Dish,
   type ChatRequest,
+  type KitchenPulse,
   type Order,
 } from '@xiangkou/shared'
 import { tr, elder, toast, ask } from './feedback'
+import { launchFly } from './fly'
+import { FOOD_PREFS, loadPrefs, savePrefs, type FoodPref } from './prefs'
 import { settings } from '@xiangkou/shared/data/mockMenu'
 
 const ttl = 7200000
@@ -61,6 +65,7 @@ export const useShop = defineStore('shop', () => {
   const dineType = ref<DineType>(sessionStorage.dineType || 'dine_in')
   const menu = ref<Menu>({ dishes: [], categories: [], settings: { ...settings }, tables: [], version: 0 })
   const shop = computed(() => menu.value.settings)
+  watch(shop, setVoicePrefs, { deep: true, immediate: true })
   const dishes = computed(() => visibleDishes(menu.value))
   const groups = computed(() =>
     menu.value.categories.filter((c) => c.visible).sort((a, b) => a.sort - b.sort),
@@ -72,6 +77,66 @@ export const useShop = defineStore('shop', () => {
   const cart = ref<CartItem[]>(loadCart(table.value))
   const orders = ref<Order[]>([])
   const activeOrders = computed(() => orders.value.filter((o) => !['done', 'cancelled'].includes(o.status)))
+  // 全局忌口偏好（菜单页快筛与 AI 问小馆共用同一状态）
+  const prefs = ref<FoodPref[]>(loadPrefs())
+  function togglePref(value: FoodPref) {
+    prefs.value = prefs.value.includes(value)
+      ? prefs.value.filter((entry) => entry !== value)
+      : FOOD_PREFS.filter((entry) => prefs.value.includes(entry) || entry === value)
+    savePrefs(prefs.value)
+  }
+  function clearPrefs() {
+    prefs.value = []
+    savePrefs([])
+  }
+  // 灶台脉搏与当日销量：只读、失败静默，绝不打断点餐
+  const pulse = ref<KitchenPulse>(),
+    hot = ref<Record<number, number>>({})
+  let pulseAt = 0,
+    pulseBusy = false,
+    pulseTimer = 0,
+    hotAt = 0
+  function schedulePulse() {
+    clearTimeout(pulseTimer)
+    pulseTimer = window.setTimeout(() => void pullPulse(), 10000)
+  }
+  async function pullPulse(force = false) {
+    if (pulseBusy || document.hidden) return
+    if (!force && Date.now() - pulseAt < 20000) {
+      schedulePulse()
+      return
+    }
+    pulseBusy = true
+    try {
+      pulse.value = await bus.getKitchenPulse()
+      pulseAt = Date.now()
+    } catch {
+      /* 保留上一次的值 */
+    } finally {
+      pulseBusy = false
+    }
+  }
+  async function pullHot(force = false) {
+    if (!force && Date.now() - hotAt < 60000) return
+    try {
+      hot.value = await bus.getHotDishes()
+      hotAt = Date.now()
+    } catch {
+      /* 没有销量时按「今日现做」展示 */
+    }
+  }
+  const today = computed(() =>
+    dishes.value
+      .filter((d) => !d.soldOut && d.image)
+      .slice()
+      .sort(
+        (a, b) =>
+          (hot.value[b.id] ?? 0) - (hot.value[a.id] ?? 0) ||
+          Number(b.tags.includes(tr('menu.tagRecommend'))) - Number(a.tags.includes(tr('menu.tagRecommend'))) ||
+          a.sort - b.sort,
+      )
+      .slice(0, 6),
+  )
   const loading = ref(false),
     error = ref(false),
     offline = ref(!navigator.onLine),
@@ -92,6 +157,11 @@ export const useShop = defineStore('shop', () => {
   const rows = (id: number) => cart.value.filter((i) => i.dishId === id)
   function modify(item: CartItem, change: number) {
     if(change>0 && count.value+change>(shop.value.maxItems??99)){toast('单笔上限为 '+(shop.value.maxItems??99)+' 份');return 0}
+    const stock = dish(item.dishId)?.stock
+    if (change > 0 && stock != null && qty(item.dishId) + change > stock) {
+      toast(item.name + '余 ' + stock + ' 份，请调整数量')
+      return 0
+    }
     const current = line(item)
     const before = current?.qty ?? 0
     const after = Math.min(99, Math.max(0, before + change))
@@ -102,7 +172,10 @@ export const useShop = defineStore('shop', () => {
       current.qty = after
       if (item.ai) current.ai = true
     } else cart.value.push({ ...item, qty: after })
-    if (after > before) navigator.vibrate?.(10)
+    if (after > before) {
+      navigator.vibrate?.(10)
+      launchFly()
+    }
     return after - before
   }
   async function adjust(d: Dish, n: number) {
@@ -158,14 +231,26 @@ export const useShop = defineStore('shop', () => {
   let removalTimer = 0
   function reconcile() {
     if (!menu.value.version) return
+    const remaining = new Map<number, number>()
     for (const item of cart.value) {
-      const latest = quote(dish(item.dishId), item.specKey)
+      const currentDish = dish(item.dishId)
+      const latest = quote(currentDish, item.specKey)
+      const stock = remaining.get(item.dishId) ?? currentDish?.stock
+      if (stock != null && latest) {
+        if (item.qty > stock) {
+          item.qty = stock
+          toast(item.name + '余量变动，购物车已调整')
+        }
+        remaining.set(item.dishId,stock - item.qty)
+      }
       if (latest && latest.price !== item.price) {
         old.value[lineKey(item)] ??= item.price
         item.price = latest.price
       }
     }
+    if (cart.value.some(item => !item.qty)) cart.value = cart.value.filter(item => item.qty > 0)
     if (elder.value && unavailable.value.length) {
+      toast('部分菜品已售罄，购物车已调整')
       removed.value = tr('elder.autoRemoved', { name: unavailable.value.map((i) => i.name).join('、') })
       cart.value = valid.value
       if (sessionStorage.unlocked) void speak(removed.value)
@@ -242,7 +327,9 @@ export const useShop = defineStore('shop', () => {
   bus.on('order:updated', (v) => {
     const o = orders.value.find((x) => x.orderNo === v.orderNo)
     if (o) {
+      if (v.table && v.table !== o.table && table.value === o.table && o.dineType === 'dine_in') select(v.table,'dine_in',true)
       Object.assign(o, v)
+      if (!v.items && v.adjustments?.some(entry => entry.type === 'refund_item')) void pullOrders()
       if (v.timeline) o.timeline = { ...o.timeline, ...v.timeline }
     }
   })
@@ -253,9 +340,20 @@ export const useShop = defineStore('shop', () => {
     if (online) {
       void refresh(true)
       void pullOrders()
+      void pullPulse(true)
     }
   })
+  for (const event of ['order:new', 'order:status', 'order:updated', 'queue:updated', 'store:status'] as const)
+    bus.on(event, schedulePulse)
+  window.setInterval(() => void pullPulse(), 120000)
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) void pullPulse()
+  })
   const ready = refresh()
+  void ready.then(() => {
+    void pullPulse(true)
+    void pullHot(true)
+  })
   if (todayIds().length) void pullOrders()
   return {
     table,
@@ -266,6 +364,14 @@ export const useShop = defineStore('shop', () => {
     dishes,
     orders,
     activeOrders,
+    prefs,
+    togglePref,
+    clearPrefs,
+    pulse,
+    hot,
+    today,
+    pullPulse,
+    pullHot,
     cart,
     loading,
     error,

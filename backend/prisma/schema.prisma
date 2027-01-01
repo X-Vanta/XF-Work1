@@ -40,6 +40,8 @@ model StoreConfig {
   menuVersion         Int      @default(1)
   kdsPinHash          String
   kdsPinRevision      BigInt
+  kdsFailedAttempts   Int      @default(0)
+  kdsLockedUntil      BigInt   @default(0)
 }
 
 model AdminUser {
@@ -72,6 +74,7 @@ model Dish {
   elderDescription String
   spicy            String
   soldOut          Boolean  @default(false)
+  stock            Int?
   allergensJson    String
   ingredientsJson  String
   aliasesJson      String
@@ -107,6 +110,10 @@ model Order {
   timelineJson    String
   createdAt       BigInt
   timeoutNotified Boolean     @default(false)
+  cancelReason    String?
+  remindCount     Int         @default(0)
+  lastRemindAt    BigInt?
+  adjustmentsJson String?
   items           OrderItem[]
 
   @@index([bizDate, status, createdAt])
@@ -126,6 +133,7 @@ model OrderItem {
   remark  String
   unit    String
   ai      Boolean @default(false)
+  refundedQty Int @default(0)
 
   @@index([orderNo])
 }
@@ -218,4 +226,11 @@ model StaffCallLog {
 
   @@index([table, at])
   @@index([orderNo, at])
+}
+
+model RevokedSession {
+  jti String @id
+  exp BigInt
+
+  @@index([exp])
 }

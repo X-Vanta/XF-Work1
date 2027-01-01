@@ -26,12 +26,12 @@ import {
   type OrderRequest,
   type CartItem,
 } from '@xiangkou/shared'
-import { tr, ask, toast, elder } from '../feedback'
+import { tr, ask, toast, elder, etaMinutes } from '../feedback'
 import { useShop } from '../store'
 import { router, showSheet } from '../router'
 const s = useShop(),
-  items = ref<CartItem[]>(s.cart.map((i) => ({ ...i }))),
-  fee = ref(s.fee)
+  items = computed(() => s.cart),
+  fee = computed(() => s.fee)
 const note = ref(''),
   people = ref<number>(),
   busy = ref(false),
@@ -40,6 +40,7 @@ const note = ref(''),
 const conflict = ref<Conflict>(),
   key = uuid()
 const total = computed(() => sum(items.value) + fee.value)
+const eta = computed(() => etaMinutes(s.pulse))
 const priceConflict = computed(() => conflict.value?.code === 'PRICE_CHANGED')
 const title = computed(() =>
   tr(priceConflict.value ? 'checkout.priceChangedTitle' : 'checkout.soldOutTitle', {
@@ -51,10 +52,18 @@ function back() {
   void router.replace(s.menuPath)
 }
 
-watch(
-  () => s.dineType,
-  () => (fee.value = s.fee),
-)
+watch(() => s.cart.length, length => {
+  if (!length && !busy.value && !conflict.value) back()
+})
+watch(() => [s.cart.map(item => item.price), s.unavailable.map(lineKey).join(','), s.fee] as const,
+  ([prices, sold, fee], [previousPrices, previousSold, previousFee]) => {
+    if (busy.value || conflict.value || !items.value.length) return
+    const repriced = prices.length === previousPrices.length && prices.some((price,index) => price !== previousPrices[index])
+    if (sold !== previousSold || fee !== previousFee || repriced) {
+      stopSpeech()
+      toast('菜品或费用有变化，请再核对一下')
+    }
+  })
 async function update(item: CartItem, n: number) {
   if (!n && !(await s.confirmRemove(item))) return
   if (n > item.qty && s.invalid(item)) {
@@ -62,9 +71,6 @@ async function update(item: CartItem, n: number) {
     return
   }
   if(!s.modify(item,n-item.qty))return
-  items.value = items.value.filter((i) => i !== item || n > 0)
-  item.qty = n
-  if (!items.value.length) back()
 }
 async function read() {
   if (reading.value) {
@@ -79,7 +85,7 @@ async function read() {
 }
 onUnmounted(stopSpeech)
 async function submit() {
-  if (busy.value || !s.online) return
+  if (busy.value || !s.online || !items.value.length || s.unavailable.length) return
   if(count.value>(s.shop.maxItems??99)){toast('单笔上限为 '+s.shop.maxItems+' 份');return}
   stopSpeech()
   busy.value = true
@@ -87,7 +93,7 @@ async function submit() {
     table: s.table,
     dineType: s.dineType,
     packFee: fee.value,
-    items: items.value,
+    items: items.value.map(item => ({...item})),
     remark: note.value,
     people: people.value,
     parentNo: sessionStorage.parentNo,
@@ -121,19 +127,13 @@ function accept() {
   if (result.code === 'SOLD_OUT') {
     const removed = result.items.map(lineKey)
     s.cart = s.cart.filter((i) => !removed.includes(lineKey(i)))
-    items.value = items.value.filter((i) => !removed.includes(lineKey(i)))
-  } else {
-    for (const item of items.value) {
-      const change = result.items.find((i) => lineKey(i) === lineKey(item))
-      if (change) item.price = change.newPrice
-    }
-    fee.value = result.packFee
   }
   conflict.value = undefined
   if (!items.value.length) {
     back()
     return
   }
+  if (total.value !== result.totalFen) { toast('金额有变动，请核对后提交'); return }
   void submit()
 }
 </script>
@@ -143,6 +143,9 @@ function accept() {
       ><template #right v-if="elder"><ModeSwitch /></template
     ></XNavBar>
     <div class="scroll pad" :inert="busy">
+      <button v-if="s.unavailable.length" class="danger block" @click="s.cart = s.cart.filter(item => !s.invalid(item))">
+        {{ s.unavailable.map(item => item.name).join('、') }} 已售罄，点此移除
+      </button>
       <div class="stack spaced" v-if="!elder">
         <div class="ticket card pad">
           <div class="between tear">
@@ -165,7 +168,7 @@ function accept() {
             />
           </div>
           <div class="between">
-            <span class="small muted">{{ tr('checkout.count', { n: count }) }}</span>
+            <span class="small muted">{{ tr('checkout.count', { n: count }) }}<template v-if="eta"> · {{ tr('pulse.etaLine', { m: eta }) }}</template></span>
             <h2>{{ tr('ui.summary') }} <XPrice :fen="total" size="xl" /></h2>
           </div>
         </div>
@@ -194,6 +197,7 @@ function accept() {
         <h1>{{ tr('ui.you', { n: items.length }) }} <XPrice :fen="total" class="money" /></h1>
         <p>
           {{ s.label }}<template v-if="s.dineType === 'dine_in'"> · {{ tr('welcome.dineIn') }}</template>
+          <template v-if="eta"> · {{ tr('pulse.etaLine', { m: eta }) }}</template>
         </p>
         <div class="card px">
           <article v-for="i in items" :key="lineKey(i)" class="row hair">
@@ -220,7 +224,7 @@ function accept() {
       </div>
     </div>
     <footer class="foot tc">
-      <XButton block size="lg" :disabled="!s.online" :loading="busy" @click="submit">{{
+      <XButton block size="lg" :disabled="!s.online || !!s.unavailable.length || !items.length" :loading="busy" @click="submit">{{
         tr(failed ? 'checkout.resubmit' : 'checkout.submit')
       }}</XButton>
       <small v-if="!s.online || !elder">{{ tr(!s.online ? 'checkout.offline' : 'checkout.note') }}</small>

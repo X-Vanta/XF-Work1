@@ -7,7 +7,7 @@ import XEmpty from '../base/XEmpty.vue'
 import XImage from '../base/XImage.vue'
 
 import { ShoppingBag, ChevronRight } from 'lucide-vue-next'
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { lineKey, detail, yuan, type CartItem } from '@xiangkou/shared'
 import { tr, toast, ask } from '../../feedback'
 import { router, hideSheet } from '../../router'
@@ -15,6 +15,14 @@ import { useShop } from '../../store'
 const s = useShop(),
   list = ref<HTMLElement>(),
   expanded = ref('')
+const notesText = computed(() => {
+  const seen = new Set<string>()
+  for (const i of s.cart) for (const part of (i.remark ?? '').split('，')) {
+    const word = part.trim()
+    if (word && word.length <= 8) seen.add(word)
+  }
+  return seen.size ? tr('cart.notes', { notes: [...seen].join('、') }) : ''
+})
 function change(item: CartItem, n: number) {
   if (!n) {
     const backup = { ...item }
@@ -41,6 +49,7 @@ onUnmounted(() => (s.old = {}))
       <h2>{{ tr('cart.title', { n: s.cart.length }) }}</h2>
       <button v-if="s.cart.length" class="muted" @click="clear">{{ tr('cart.clear') }}</button>
     </div>
+    <p v-if="notesText" class="notes small muted">{{ notesText }}</p>
     <div v-if="s.cart.length" ref="list">
       <TransitionGroup name="remove"
         ><article v-for="i in s.cart" :key="lineKey(i)" class="row hair" :class="{ sold: s.invalid(i) }">
@@ -93,6 +102,9 @@ onUnmounted(() => (s.old = {}))
   </XSheet>
 </template>
 <style scoped>
+.notes {
+  padding-block: var(--sp-2);
+}
 article,
 .fee {
   padding: var(--sp-3) 0;

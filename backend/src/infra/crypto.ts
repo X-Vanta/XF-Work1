@@ -40,9 +40,10 @@ export function decrypt(value: string, secret: string) {
 }
 
 const positive = z.int().positive()
+const jti = z.string().min(8).max(64).optional()
 const session = z.discriminatedUnion('role', [
-  z.strictObject({ role: z.literal('admin'), id: positive, tokenVersion: positive, exp: positive }),
-  z.strictObject({ role: z.literal('kds'), pinRevision: positive, exp: positive }),
+  z.strictObject({ role: z.literal('admin'), id: positive, tokenVersion: positive, exp: positive, jti }),
+  z.strictObject({ role: z.literal('kds'), pinRevision: positive, exp: positive, jti }),
 ])
 export type Session = z.infer<typeof session>
 

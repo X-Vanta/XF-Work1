@@ -6,6 +6,7 @@ import TableSheet from './components/biz/TableSheet.vue'
 import SearchOverlay from './components/biz/SearchOverlay.vue'
 import DishSheet from './components/biz/DishSheet.vue'
 import CartSheet from './components/biz/CartSheet.vue'
+import FlyDots from './components/biz/FlyDots.vue'
 
 import { watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
@@ -35,7 +36,7 @@ watchEffect(() => {
     :dish="s.dish(+route.query.dish)!"
   />
   <CartSheet v-if="route.query.cart" />
-  <XDialog /><XToast />
+  <XDialog /><XToast /><FlyDots />
   <img v-if="s.shop.shareImage" class="share-cover" :src="s.shop.shareImage" alt="" width="300" height="300" aria-hidden="true"/>
 </template>
 <style scoped>.share-cover{position:fixed;left:-9999px;width:300px;height:300px}</style>

@@ -38,21 +38,24 @@ button {
   height: 56px;
   width: 100%;
   font-size: var(--medium);
+  font-family: var(--font-serif);
+  letter-spacing: 0.04em;
   color: var(--ink-2);
   position: relative;
 }
 button[aria-selected='true'] {
   color: var(--ink);
-  font-weight: 500;
+  font-weight: 600;
 }
 button[aria-selected='true']:before {
   content: '';
   position: absolute;
   left: 0;
   top: 20px;
-  background: var(--c-primary);
-  width: 2px;
-  height: 16px;
+  background: var(--cinnabar);
+  width: 3px;
+  height: 18px;
+  border-radius: 2px;
 }
 span {
   position: absolute;

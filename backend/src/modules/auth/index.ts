@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import type { PrismaClient, AdminUser } from '@prisma/client'
 import { z } from 'zod'
@@ -18,9 +19,14 @@ const locked = () => new ApiError('ACCOUNT_LOCKED', '尝试次数过多，请稍
 type AdminSession = Extract<Session, {role: 'admin'}>
 export function createAuth(db: PrismaClient, secret: string) {
   const authenticated = new WeakMap<FastifyRequest, AdminSession>()
+  async function isRevoked(jti?: string) {
+    if (!jti) return false
+    return Boolean(await db.revokedSession.findUnique({ where: { jti }, select: { jti: true } }))
+  }
   async function adminSession(token?: string) {
     const claims = verifySession(token, secret)
     if (claims?.role !== 'admin') return
+    if (await isRevoked(claims.jti)) return
     const user = await db.adminUser.findUnique({ where: { id: claims.id }, select: { tokenVersion: true } })
     return user?.tokenVersion === claims.tokenVersion ? claims : undefined
   }
@@ -36,6 +42,7 @@ export function createAuth(db: PrismaClient, secret: string) {
   async function kdsSession(token?: string) {
     const claims = verifySession(token, secret)
     if (claims?.role !== 'kds') return
+    if (await isRevoked(claims.jti)) return
     const store = await db.storeConfig.findUnique({ where: { id: 1 }, select: { kdsPinRevision: true } })
     return store?.kdsPinRevision === BigInt(claims.pinRevision) ? claims : undefined
   }
@@ -67,10 +74,37 @@ async function authenticate(db: PrismaClient, username: string, password: string
   return result
 }
 
+async function authenticateKds(db: PrismaClient, pinInput?: string) {
+  const store = await db.storeConfig.findUniqueOrThrow({ where: { id: 1 } })
+  if (store.kdsLockedUntil > Date.now()) throw locked()
+  const valid = Boolean(pinInput && await verifyPassword(pinInput, store.kdsPinHash))
+  const updated = await db.$transaction(async tx => {
+    const current = await tx.storeConfig.findUniqueOrThrow({ where: { id: 1 } })
+    if (current.kdsLockedUntil > Date.now()) throw locked()
+    const attempts = valid ? 0 : current.kdsFailedAttempts + 1
+    const lock = attempts >= 5
+    return tx.storeConfig.update({
+      where: { id: 1 },
+      data: { kdsFailedAttempts: lock ? 0 : attempts, kdsLockedUntil: lock ? Date.now() + 60000 : 0 },
+    })
+  })
+  if (updated.kdsLockedUntil) throw locked()
+  if (!valid) throw new ApiError('LOGIN_FAILED', '后厨口令错误', 401)
+  return updated
+}
+
 export function authRoutes(app: FastifyInstance, db: PrismaClient, auth: Auth, secret: string, events: RealtimeBridge) {
   const options = cookiePolicy()
+  const revoke = async (claims?: Session) => {
+    if (!claims?.jti) return
+    await db.revokedSession.upsert({
+      where: { jti: claims.jti },
+      create: { jti: claims.jti, exp: claims.exp },
+      update: { exp: claims.exp },
+    })
+  }
   const adminCookie = (req: FastifyRequest, reply: FastifyReply, { id, tokenVersion }: AdminUser, maxAge: number) => {
-    const token = signSession({ role: 'admin', id, tokenVersion, exp: Date.now() + maxAge * 1000 }, secret)
+    const token = signSession({ role: 'admin', id, tokenVersion, exp: Date.now() + maxAge * 1000, jti: randomUUID() }, secret)
     reply.setCookie('admin_session', token, { ...options(req), maxAge })
   }
   app.post('/admin/login', loginLimit, async (req, reply) => {
@@ -81,6 +115,7 @@ export function authRoutes(app: FastifyInstance, db: PrismaClient, auth: Auth, s
   })
   const admin = { onRequest: auth.requireAdmin }
   app.post('/admin/logout', admin, async (req, reply) => {
+    await revoke(auth.authenticated.get(req))
     reply.clearCookie('admin_session', options(req))
     return reply.code(204).send()
   })
@@ -100,13 +135,18 @@ export function authRoutes(app: FastifyInstance, db: PrismaClient, auth: Auth, s
   })
   app.post('/kds/login', loginLimit, async (req, reply) => {
     const body = pinBody.safeParse(req.body)
-    const store = await db.storeConfig.findUniqueOrThrow({ where: { id: 1 } })
-    if (!body.success || !await verifyPassword(body.data.pin, store.kdsPinHash)) {
-      throw new ApiError('LOGIN_FAILED', '后厨口令错误', 401)
-    }
-    const token = signSession({ role: 'kds', pinRevision: Number(store.kdsPinRevision), exp: Date.now() + day * 1000 }, secret)
+    const store = await authenticateKds(db, body.success ? body.data.pin : undefined)
+    const token = signSession({
+      role: 'kds', pinRevision: Number(store.kdsPinRevision), exp: Date.now() + day * 1000, jti: randomUUID(),
+    }, secret)
     reply.setCookie('kds_session', token, { ...options(req), maxAge: day })
     return { ok: true }
+  })
+  app.post('/kds/logout', async (req, reply) => {
+    const claims = await auth.kdsSession(req.cookies.kds_session)
+    if (claims) await revoke(claims)
+    reply.clearCookie('kds_session', options(req))
+    return reply.code(204).send()
   })
   app.put('/kds/pin', admin, async (req, reply) => {
     const { pin } = pinBody.parse(req.body)
@@ -114,7 +154,9 @@ export function authRoutes(app: FastifyInstance, db: PrismaClient, auth: Auth, s
     const revision = await db.$transaction(async tx => {
       const store = await tx.storeConfig.findUniqueOrThrow({ where: { id: 1 } })
       const next = Math.max(Date.now(), Number(store.kdsPinRevision) + 1)
-      await tx.storeConfig.update({ where: { id: 1 }, data: { kdsPinHash, kdsPinRevision: next } })
+      await tx.storeConfig.update({ where: { id: 1 }, data: {
+        kdsPinHash, kdsPinRevision: next, kdsFailedAttempts: 0, kdsLockedUntil: 0,
+      } })
       return next
     })
     events.publish('kds:pin', { revision: revision })

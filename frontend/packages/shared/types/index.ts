@@ -64,6 +64,7 @@ export interface Dish {
   elderDescription: string
   spicy: string
   soldOut: boolean
+  stock?: number | null
   allergens: string[]
   ingredients: string[]
   aliases: string[]
@@ -81,6 +82,7 @@ export interface Menu {
   version: number
 }
 export interface CartItem {
+  id?: number
   dishId: number
   name: string
   specKey: string
@@ -89,6 +91,13 @@ export interface CartItem {
   remark: string
   unit: string
   ai?: boolean
+  refundedQty?: number
+}
+export interface OrderAdjustment {
+  type: 'refund_item' | 'transfer_table' | 'cancel' | 'remind'
+  at: number
+  detail: string
+  deltaFen?: number
 }
 export type OrderStatus = 'submitted' | 'received' | 'cooking' | 'ready' | 'done' | 'cancelled'
 export interface OrderRequest {
@@ -107,9 +116,13 @@ export interface Order extends OrderRequest {
   status: OrderStatus
   createdAt: number
   timeline: Partial<Record<OrderStatus, number>>
-  totalFen: number
   aheadCount?: number
   estimatedMinutes?: number
+  totalFen: number
+  remindCount?: number
+  lastRemindAt?: number
+  adjustments?: OrderAdjustment[]
+  cancelReason?: string
 }
 export interface ConflictItem extends CartItem {
   oldPrice: number
@@ -169,8 +182,8 @@ export interface Usage {
   completion_tokens?: number
 }
 export interface AiLogEntry {
-  kind?: "chat"|"description"|"voice"
-  filterMs?:number
+  kind?: 'chat' | 'description' | 'voice' | 'insight'
+  filterMs?: number
   messageId: string
   at: number
   model: string
@@ -198,20 +211,82 @@ export interface Queue {
   ahead: number
   etaMin: number
 }
+/** 灶台脉搏：当日待做单数与新单预计出餐分钟数（公开只读）。 */
+export interface KitchenPulse {
+  open: boolean
+  pending: number
+  etaMin: number
+}
 export interface SocketPayloads {
   'menu:dish_updated': Pick<Dish, 'id' | 'price' | 'soldOut' | 'name'> & Partial<Dish>
   'menu:reload': { version?: number }
   'store:status': Pick<StoreSettings, 'open' | 'notice'> & Partial<StoreSettings>
   'order:new': Order
+  'order:updated': Partial<Order> & Pick<Order, 'orderNo' | 'status'>
   'order:ack': { orderNo: string; at: number }
   'order:status': { orderNo: string; status: OrderStatus; at: number }
-  'order:updated': Partial<Order> & { orderNo: string; status: OrderStatus }
   'queue:updated': Queue
   'ai:log': AiLogEntry
   'words:updated': Dictionary
   'kds:pin': {revision:number}
   'staff:call': { table: string; orderNo?: string; at: number }
+  'order:reminded': { orderNo: string; pickupNo: string; table: string; count: number; at: number }
   connection: { online: boolean }
+}
+
+export interface AnalyticsSummary {
+  days: number
+  today: {
+    revenueFen: number
+    orderCount: number
+    avgTicketFen: number
+    cancelledCount: number
+    refundedItems: number
+    dineInCount: number
+    takeawayCount: number
+    aiOrderCount: number
+    aiOrderRate: number
+    avgCookSec: number
+    timeoutCount: number
+  }
+  period: {
+    revenueFen: number
+    orderCount: number
+    avgTicketFen: number
+    daily: { date: string; revenueFen: number; orderCount: number }[]
+  }
+  hourly: { hour: number; orderCount: number; revenueFen: number }[]
+  categories: { name: string; qty: number; revenueFen: number }[]
+  topDishes: { dishId: number; name: string; qty: number; revenueFen: number }[]
+  slowDishes: { dishId: number; name: string; category: string; qty: number }[]
+  stockAlerts: { dishId: number; name: string; soldOut: boolean; stock: number | null }[]
+  ai: { totalCalls: number; errorCalls: number; avgLatencyMs: number; totalTokens: number }
+}
+
+export interface InsightResult {
+  source: 'llm' | 'local'
+  model: string
+  generatedAt: number
+  headline: string
+  highlights: string[]
+  prepAdvice: string[]
+  operationsAdvice: string[]
+  menuAdvice: string[]
+  summaryText: string
 }
 export type SocketEvent = keyof SocketPayloads
 export type Envelope = { [K in SocketEvent]: { event: K; data: SocketPayloads[K] } }[SocketEvent]
+
+export interface OrderMeta {
+  orderNo: string
+  cancelReason: string
+  remindCount: number
+  lastRemindAt?: number
+  adjustments: OrderAdjustment[]
+  items: (CartItem & { id: number; refundedQty: number })[]
+  children: Pick<Order, 'orderNo' | 'pickupNo' | 'status' | 'totalFen' | 'createdAt'>[]
+}
+export type Reminder = SocketPayloads['order:reminded']
+export type ServiceAlert = Reminder | SocketPayloads['staff:call']
+export type InsightFocus = 'daily' | 'prep' | 'menu'
+export interface QuickMenu { text: string; title: string; items: Card[]; quickReplies: string[] }

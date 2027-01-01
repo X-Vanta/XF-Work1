@@ -31,7 +31,7 @@ const s = useShop(),
         <XPrice size="xl" :fen="current?.price ?? dish.price" />
       </div>
       <p class="ellipsis muted">{{ dish.elderDescription }}</p>
-      <div class="chips">
+      <div class="chips"><span v-if="!dish.soldOut && dish.stock != null && dish.stock > 0 && dish.stock <= 5" class="tag">余 {{ dish.stock }} 份</span>
         <small v-if="dish.spicy && dish.spicy !== '—'">{{ spicyLabel }}</small
         ><small v-for="v in dish.allergens" :key="v">含{{ v }}</small>
       </div>

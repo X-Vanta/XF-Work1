@@ -66,6 +66,8 @@ async function choose() {
   grid-template-columns: repeat(4, 1fr);
   gap: var(--sp-2);
 }
+.elder .tables { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.elder .tables button { min-height: max(68px, var(--hit)); }
 .tables button {
   border: var(--border);
   border-radius: var(--r-pill);

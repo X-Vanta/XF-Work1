@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import serveStatic from '@fastify/static'
 import type { FastifyInstance, FastifyReply } from 'fastify'
@@ -19,25 +19,58 @@ async function customerPage(app: FastifyInstance, html: string) {
 export async function frontendRoutes(app: FastifyInstance, directory: string) {
   for (const name of ['admin', 'kds', 'customer']) {
     const root = join(directory, name, 'dist')
+    const indexPath = join(root, 'index.html')
     const prefix = name === 'customer' ? '/' : '/' + name + '/'
-    let html: string
+    let cachedHtml: string
+    let cachedMtime = 0
     try {
-      html = await readFile(join(root, 'index.html'), 'utf8')
+      const info = await stat(indexPath)
+      cachedHtml = await readFile(indexPath, 'utf8')
+      cachedMtime = info.mtimeMs
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue
       throw error
     }
-    // 只注册构建产物的具体路径，避免用全局通配符接管接口与上传目录。
-    await app.register(serveStatic, { root, prefix, decorateReply: false, wildcard: false,
-      index: false, dotfiles: 'deny', cacheControl: false,
-      globIgnore: ['index.html', ...(name === 'customer' ? ['{api,socket.io,uploads,admin,kds}{,/**}'] : [])],
+    const readHtml = async () => {
+      try {
+        const info = await stat(indexPath)
+        if (info.mtimeMs !== cachedMtime) {
+          cachedHtml = await readFile(indexPath, 'utf8')
+          cachedMtime = info.mtimeMs
+        }
+      } catch { /* 保留上一次可用 HTML */ }
+      return cachedHtml
+    }
+    // 动态托管 assets 子目录，避免重新构建前端后旧 hash 404；同时不注册根通配符，不干扰接口与上传目录。
+    await app.register(serveStatic, {
+      root: join(root, 'assets'),
+      prefix: prefix + 'assets/',
+      decorateReply: false,
+      wildcard: true,
+      index: false,
+      dotfiles: 'deny',
+      cacheControl: false,
       setHeaders(res, file) {
-        const hashed = /[\\/]assets[\\/].+-[\w-]{8,}\.\w+$/.test(file)
+        const hashed = /-[\w-]{8,}\.\w+$/.test(file)
         res.setHeader('Cache-Control', hashed ? 'public, max-age=31536000, immutable' : 'no-cache')
+      },
+    })
+    await app.register(serveStatic, {
+      root,
+      prefix,
+      decorateReply: false,
+      wildcard: false,
+      index: false,
+      dotfiles: 'deny',
+      cacheControl: false,
+      globIgnore: ['index.html', 'assets{,/**}', ...(name === 'customer' ? ['{api,socket.io,uploads,admin,kds}{,/**}'] : [])],
+      setHeaders(res) {
+        res.setHeader('Cache-Control', 'no-cache')
       },
     })
     const page = async (_: unknown, reply: FastifyReply) => {
       reply.header('Cache-Control', 'no-cache').type('text/html; charset=utf-8')
+      const html = await readHtml()
       return name === 'customer' ? customerPage(app, html) : html
     }
     if (name === 'customer') {

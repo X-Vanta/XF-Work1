@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { ModelError, type LlmClient } from '../../infra/llm.js'
 import type { ChatRequest } from '../../shared/types.js'
 import { configRoutes } from './config.js'
+import { fallbackRecommend } from './fallback.js'
 import { descriptionInput } from './prompts.js'
 import { AiService, audit, chat, fromRow, type Emit } from './service.js'
 import { safeData } from './streamFilter.js'
@@ -69,12 +70,31 @@ async function stream(service: AiService, reply: FastifyReply, input: ChatReques
 export function aiRoutes(app: FastifyInstance, secret: string, llm: LlmClient) {
   const db = app.prisma, admin = { onRequest: app.auth.requireAdmin }
   const service = new AiService(db, app.words, app.events, secret, llm)
+  const ipBuckets = new Map<string, number[]>()
   configRoutes(app, db, secret, llm)
   app.get('/ai/logs', admin, async () => (await db.aiLog.findMany({ orderBy: { at: 'desc' }, take: 200 })).map(fromRow))
   app.post('/ai/chat', { config: { rateLimit: { hook: 'preHandler', max: 15, timeWindow: 60000,
-    keyGenerator: req => req.ip + ':' + chat.shape.sessionId.parse((req.body as Partial<ChatRequest>)?.sessionId) } } },
-    async (req, reply) => stream(service, reply, chat.parse(req.body), undefined, !Object.hasOwn(req.body as object, 'cart')))
-  app.post('/ai/cart', async (req, reply) => {
+    keyGenerator: req => {
+      const body = req.body && typeof req.body === 'object' ? (req.body as Partial<ChatRequest>) : undefined
+      return req.ip + ':' + chat.shape.sessionId.parse(body?.sessionId)
+    } } } },
+    async (req, reply) => {
+      const now = Date.now()
+      const stamps = (ipBuckets.get(req.ip) ?? []).filter(t => now - t < 60000)
+      if (stamps.length >= 60) {
+        return reply.code(429).send({ code: 'RATE_LIMIT', message: '尝试次数过多，请稍后再试' })
+      }
+      stamps.push(now)
+      ipBuckets.set(req.ip, stamps)
+      const hasCart = Boolean(req.body && typeof req.body === 'object' && Object.hasOwn(req.body, 'cart'))
+      return stream(service, reply, chat.parse(req.body), undefined, !hasCart)
+    })
+  app.post('/ai/fallback', { config: { rateLimit: { max: 30, timeWindow: 60000 } } }, async req => {
+    const input = chat.parse(req.body)
+    const [store, dishes] = await Promise.all([db.storeConfig.findUniqueOrThrow({ where: { id: 1 } }), menu(db)])
+    return fallbackRecommend(input, dishes, app.words, store.recommendationLimit ?? 6)
+  })
+  app.post('/ai/cart', { config: { rateLimit: { max: 60, timeWindow: 60000 } } }, async (req, reply) => {
     const { sessionId, cart } = chat.pick({ sessionId: true, cart: true }).parse(req.body)
     const cartJson = JSON.stringify(priced(cart, await menu(db)))
     const updatedAt = Date.now()

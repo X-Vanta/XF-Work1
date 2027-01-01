@@ -19,7 +19,7 @@ export const router = createRouter({
 router.beforeEach((to) => {
   const s = useShop()
   if (!s.table && to.path !== '/' && !to.path.startsWith('/error'))
-    return { path: '/', query: to.query.t ? { t: to.query.t } : {} }
+    return { path: '/', query: { t: to.query.t, table: to.query.table } }
   if (['/checkout', '/elder/confirm'].includes(to.path) && !s.cart.length) return s.menuPath
   if (to.path.startsWith('/elder') && !elder.value) s.mode(true, false)
   if (['/checkout', '/menu', '/ai'].includes(to.path) && elder.value) s.mode(false, false)

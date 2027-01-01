@@ -6,9 +6,10 @@ export async function request<T>(
   body?: unknown,
   options: RequestInit = {},
   accepted: number[] = [],
+  timeoutMs = 10000,
 ): Promise<T> {
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 10000)
+  const timeout = setTimeout(() => controller.abort(), timeoutMs)
   try {
     const form = body instanceof FormData
     const res = await fetch(apiBase + path, {
@@ -29,7 +30,7 @@ export async function request<T>(
         const data = (await res.json()) as { message?: string }
         if (typeof data?.message === 'string') detail = data.message.trim()
       } catch { /* fallback to status text */ }
-      throw Error(detail || 'HTTP ' + res.status)
+      throw Object.assign(Error(detail || 'HTTP ' + res.status), { status: res.status })
     }
     return res.status === 204 ? (undefined as T) : ((await res.json()) as T)
   } finally {

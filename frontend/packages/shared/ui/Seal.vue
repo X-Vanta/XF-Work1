@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useId } from 'vue'
+import { computed, useId } from 'vue'
 import { t as tr } from '../locales/zh-CN'
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
 const props = withDefaults(
@@ -17,7 +17,7 @@ const id = 'ink-' + useId(),
 const stamp = props.variant === 'stamp'
 const play = props.animate && !sessionStorage.getItem(key) && !reduced.matches
 if (props.animate) sessionStorage.setItem(key, '1')
-const chars = props.size < 40 ? tr('ui.logo') : (props.text ?? tr('welcome.shopName'))
+const chars = computed(() => Array.from(props.text?.trim() || (props.size < 40 ? tr('ui.logo') : tr('welcome.shopName'))).slice(0, props.size < 40 ? 2 : 4))
 </script>
 <template>
   <span
@@ -70,7 +70,7 @@ const chars = props.size < 40 ? tr('ui.logo') : (props.text ?? tr('welcome.shopN
             v-for="(char, i) in chars"
             :key="i"
             :x="chars.length === 4 ? (i < 2 ? 68 : 28) : 48"
-            :y="chars.length === 3 ? 28 + i * 27 : 41 + (i % 2) * 40"
+            :y="chars.length === 1 ? 61 : chars.length === 3 ? 28 + i * 27 : 41 + (i % 2) * 40"
           >
             {{ char }}
           </text>

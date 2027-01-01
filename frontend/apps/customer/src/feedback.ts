@@ -1,5 +1,5 @@
 import { ref, shallowRef } from 'vue'
-import { t, type TextKey, type Params } from '@xiangkou/shared'
+import { t, type TextKey, type Params, type KitchenPulse } from '@xiangkou/shared'
 export const elder = ref(localStorage.mode === 'elder')
 export const tr = (key: TextKey, params?: Params) => t(key, params, elder.value)
 export const reduced = matchMedia('(prefers-reduced-motion: reduce)')
@@ -38,3 +38,13 @@ export function ask(text: string, confirm = tr('common.confirm'), cancel = tr('c
   })
 }
 export const clock = (at?: number) => (at ? new Date(at).toTimeString().slice(0, 5) : '')
+/** 灶台脉搏文案：按待做单量分三档，标准版与长辈版各自取对应语气。 */
+export function pulseText(pulse: KitchenPulse | undefined): string {
+  if (!pulse || !pulse.open) return ''
+  const m = Math.max(1, pulse.etaMin)
+  const key = pulse.pending >= 5 ? 'pulse.peak' : pulse.pending > 0 ? 'pulse.busy' : 'pulse.idle'
+  return tr(key, { n: pulse.pending, m })
+}
+/** 估时分钟数：脉搏不可用时返回 0，由调用方决定是否隐藏。 */
+export const etaMinutes = (pulse: KitchenPulse | undefined) =>
+  pulse && pulse.open ? Math.max(1, pulse.etaMin) : 0

@@ -10,7 +10,7 @@ import VoiceButton from '../components/biz/VoiceButton.vue'
 import ThinkingDots from '../components/biz/ThinkingDots.vue'
 import StreamText from '../components/biz/StreamText.vue'
 
-import { ref, nextTick, onMounted, onUnmounted, watch } from 'vue'
+import { computed, ref, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ArrowUp, Check, Mic, Square } from 'lucide-vue-next'
 import {
@@ -26,7 +26,8 @@ import {
   type CartItem,
   type TextKey,
 } from '@xiangkou/shared'
-import { keyboard, tr, ask, toast } from '../feedback'
+import { keyboard, tr, ask, toast, pulseText } from '../feedback'
+import { FOOD_PREFS, type FoodPref } from '../prefs'
 import { router } from '../router'
 import { useShop, resetChat } from '../store'
 interface Receipt {
@@ -42,6 +43,7 @@ interface Turn {
   text: string
   cards: Card[]
   quick: string[]
+  title?: string
   progress: string
   error?: TextKey
   receipts: Receipt[]
@@ -56,6 +58,37 @@ const turns = ref<Turn[]>(JSON.parse(sessionStorage.chat ?? '[]'))
 const pending = ref(''),
   elapsed = ref(0),
   now = ref(Date.now())
+const choices = FOOD_PREFS
+const preferences = computed(() => s.prefs)
+function toggle(value: FoodPref) {
+  s.togglePref(value)
+}
+function requestFor(question:string) {
+  const mentioned = [/辣/,/香菜/,/葱.*蒜|蒜.*葱/,/牙口|软/,/花生/]
+  const extra = s.prefs.filter(value => !mentioned[choices.indexOf(value)].test(question))
+  const suffix = extra.length ? '，忌口偏好：' + extra.join('，') : ''
+  return s.chatInput(question.slice(0,200-suffix.length) + suffix)
+}
+const picking = ref(false)
+async function fallback(turn:Turn) {
+  if (picking.value || pending.value) return
+  picking.value = true
+  try {
+    const result = await bus.aiFallback(requestFor(turn.question))
+    if (!alive) return
+    const words = bus.words()
+    turn.cards = result.items.filter(card => quote(s.dish(card.dishId),card.specKey,card.qty))
+      .map(card => ({...card,reason:filterSentences(card.reason,words)}))
+    turn.text = filterSentences(result.text,words)
+    turn.title = filterSentences(result.title,words)
+    turn.quick = result.quickReplies.filter(value => !findWords(value,words).length)
+    turn.progress = ''
+    turn.error = undefined
+    save()
+    scroll()
+  } catch { toast('暂时连不上门店，请查看菜单') }
+  finally { picking.value = false }
+}
 const hour = new Date().getHours()
 const greetings: [TextKey, ...TextKey[]][] = [
   ['ai.greetMorning', 'ai.quickSolo', 'ai.quickLight', 'ui.noodle', 'ui.quick'],
@@ -70,9 +103,9 @@ let controller: AbortController | undefined,
   navigation = 0,
   alive = true
 const timer = setInterval(() => (now.value = Date.now()), 300)
-const sold = (m: Turn) => m.cards.some((c) => !quote(s.dish(c.dishId), c.specKey))
+const sold = (m: Turn) => m.cards.some((c) => !quote(s.dish(c.dishId), c.specKey, c.qty))
 const total = (m: Turn) =>
-  m.cards.reduce((a, c) => a + c.qty * (quote(s.dish(c.dishId), c.specKey)?.price ?? 0), 0)
+  m.cards.reduce((a, c) => a + c.qty * (quote(s.dish(c.dishId), c.specKey, c.qty)?.price ?? 0), 0)
 function save() {
   sessionStorage.chat = JSON.stringify(turns.value.slice(-30))
 }
@@ -172,7 +205,7 @@ async function send(q: string, spoken = false, retried = false) {
   }, 40000)
   const words = bus.words()
   try {
-    for await (const part of bus.chat(s.chatInput(q), signal)) {
+    for await (const part of bus.chat(requestFor(q), signal)) {
       if (signal.aborted || !alive) break
       switch (part.event) {
         case 'tool':
@@ -184,7 +217,7 @@ async function send(q: string, spoken = false, retried = false) {
           break
         case 'cards':
           m.cards = part.data.items
-            .filter((c) => !!quote(s.dish(c.dishId), c.specKey))
+            .filter((c) => !!quote(s.dish(c.dishId), c.specKey, c.qty))
             .slice(0, 6)
             .map((c) => ({ ...c, reason: findWords(c.reason, words).length ? '' : c.reason.slice(0, 8) }))
           if (!m.cards.length) {
@@ -257,10 +290,15 @@ onUnmounted(() => {
         ><button class="small muted" @click="reset">{{ tr('ai.reset') }}</button></template
       ></XNavBar
     >
+    <div class="row px preferences" role="group" aria-label="忌口偏好">
+      <small>忌口偏好</small>
+      <XChip v-for="value in choices" :key="value" :selected="preferences.includes(value)" @click="toggle(value)">{{ value }}</XChip>
+    </div>
     <main ref="list" class="scroll px">
       <section class="intro stack" v-if="!turns.length">
-        <Seal :size="48" />
+        <Seal :text="s.shop.name" :size="48" />
         <h1>{{ tr(greeting) }}</h1>
+        <p class="muted" v-if="pulseText(s.pulse)">{{ pulseText(s.pulse) }}</p>
         <p class="muted">{{ tr('ai.intro') }}</p>
         <div class="quick-grid">
           <XChip v-for="q in questions" :key="q" @click="send(tr(q))">{{ tr(q) }}</XChip>
@@ -269,7 +307,7 @@ onUnmounted(() => {
       </section>
       <article v-for="m in turns" :key="m.id" class="stack turn">
         <div class="bubble"><Mic v-if="m.voice" /> {{ m.question }}</div>
-        <small v-if="m.progress" class="tool"
+        <small v-if="s.shop.showAiDebug && m.progress" class="tool"
           ><Check v-if="m.progress === tr('ui.tools')" /><i v-else /> {{ m.progress }}</small
         >
         <div class="thinking-bubble row small" v-if="pending === m.id && (!m.text || elapsed > 6000)">
@@ -278,9 +316,10 @@ onUnmounted(() => {
         </div>
         <StreamText v-if="m.text" :text="m.text" :streaming="pending === m.id" />
         <div v-if="m.cards.length" class="stack compact group">
+          <h3 v-if="m.title">{{ m.title }}</h3>
           <div class="carousel">
             <template v-for="c in m.cards" :key="c.dishId"
-              ><DishCardH v-if="s.dish(c.dishId)" :dish="s.dish(c.dishId)!" :reason="c.reason" :qty="c.qty"
+              ><DishCardH v-if="s.dish(c.dishId)" :dish="s.dish(c.dishId)!" :spec-key="c.specKey" :remark="c.remark" :reason="c.reason" :qty="c.qty"
             /></template>
           </div>
           <div v-if="sold(m)" class="small muted">
@@ -318,6 +357,7 @@ onUnmounted(() => {
             ><template v-else>{{ tr(m.error) }}</template>
           </span>
           <div class="row err-actions">
+            <button class="retry-pill" :disabled="picking || !!pending" @click="fallback(m)">离线快选</button>
             <button class="retry-pill" @click="send(m.question)">{{ tr('common.retry') }}</button>
             <button class="menu-pill" @click="router.replace('/menu')">看菜单</button>
           </div>
@@ -354,6 +394,9 @@ onUnmounted(() => {
   </section>
 </template>
 <style scoped>
+.preferences { overflow-x:auto; flex:none; white-space:nowrap; padding-block:var(--sp-1); }
+.preferences > * { flex:none; }
+.err-card, .err-actions { flex-wrap:wrap; }
 .ai-nav {
   min-height: 56px;
 }
@@ -419,7 +462,7 @@ onUnmounted(() => {
   border: 1px solid var(--cinnabar);
 }
 .menu-pill {
-  background: var(--surface);
+  background: var(--c-surface);
   color: var(--ink-2);
   border: var(--hairline);
 }

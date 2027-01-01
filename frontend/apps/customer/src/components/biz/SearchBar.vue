@@ -26,7 +26,7 @@ function clear() {
     </button>
   </div>
   <button v-else class="search row block" @click="showSheet('search')">
-    <Search />{{ tr('menu.searchPh') }}
+    <Search /><span class="search-text">{{ tr('menu.searchPh') }}</span>
   </button>
 </template>
 <style scoped>

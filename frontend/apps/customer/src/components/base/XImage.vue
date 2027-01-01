@@ -43,7 +43,7 @@ function failed() {
   overflow: hidden;
   border-radius: var(--r-sm);
   position: relative;
-  background: linear-gradient(145deg, var(--paper-2), var(--paper-sunken));
+  background: linear-gradient(145deg, var(--paper-raised), var(--paper-sunken));
   color: var(--ink-2);
   transition:
     filter 300ms,

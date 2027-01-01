@@ -1,12 +1,21 @@
 <script setup lang="ts">
+import { onMounted, onUnmounted, useId } from 'vue'
 import { dialog } from '../../feedback'
+const heading = useId()
+function escape(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || !dialog.value) return
+  event.stopImmediatePropagation()
+  dialog.value.answer(false)
+}
+onMounted(() => window.addEventListener('keydown', escape, true))
+onUnmounted(() => window.removeEventListener('keydown', escape, true))
 </script>
 <template>
   <Transition name="fade"
     ><div v-if="dialog" class="full center mask">
-      <section role="alertdialog" aria-modal="true" class="card tc">
+      <section role="alertdialog" :aria-labelledby="heading" aria-modal="true" class="card tc">
         <div class="pad stack">
-          <h2>{{ dialog.text }}</h2>
+          <h2 :id="heading">{{ dialog.text }}</h2>
           <p v-if="dialog.sub">{{ dialog.sub }}</p>
         </div>
         <div class="row">

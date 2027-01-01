@@ -15,10 +15,10 @@ const category = z.strictObject({ id, name: name.max(6), sort: z.int32(), visibl
 const table = z.strictObject({ id: name.regex(/^[A-Z]{1,4}\d{1,4}$/), enabled: bool })
 export const dishSchema = z.strictObject({ id, name, categoryId: id, category: text, sort: z.int32(), visible: bool,
   price: fen, specs: z.array(group).max(50), description: text, elderDescription: text, spicy: text,
-  soldOut: bool, allergens: list, ingredients: list, aliases: list, unit: name, tags: list, soft: bool,
-  image: z.string().optional(), thumbnail: z.string().optional() })
+  soldOut: bool, stock: z.int32().min(0).max(9999).nullable().optional(), allergens: list, ingredients: list, aliases: list,
+  unit: name, tags: list, soft: bool, image: z.string().optional(), thumbnail: z.string().optional() })
 export const menuSchema = z.strictObject({ categories: z.array(category), dishes: z.array(dishSchema),
-  tables: z.array(table), settings: z.unknown().optional(), version: id.optional() })
+  tables: z.array(table), settings: z.unknown().optional(), version: id.optional(), expectedVersion: id.optional() })
 
 const time = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)
 const period = z.strictObject({ start: time, end: time })

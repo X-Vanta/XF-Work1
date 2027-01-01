@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
-import {day,formatPrice,yuan,type Order} from '@xiangkou/shared'
+import {netQty,day,formatPrice,yuan,type Order} from '@xiangkou/shared'
 import {active,delivery,duration,tableLabel,clock} from '@xiangkou/shared/utils/service'
 import {summary,download,statuses} from './utils'
 import {useAdmin} from './store'
@@ -11,7 +11,7 @@ const groups=computed<Record<string,Order[]>>(()=>({'全部':base.value,'进行�
 const rows=computed(()=>groups.value[quick.value].filter(o=>!status.value||o.status===status.value))
 watch([status,date,dine,search,quick],()=>page.value=1)
 function csv(){
- const data=[['取餐号','下单日期','时间','桌号','菜品','金额（元）','状态','送达后厨','备注'],...rows.value.map(o=>[o.pickupNo,day(o.createdAt),clock(o.createdAt),tableLabel(o),o.items.map(i=>i.name+' ×'+i.qty).join('、'),yuan(o.totalFen),statuses[o.status],duration(o),o.remark])]
+ const data=[['取餐号','下单日期','时间','桌号','菜品','金额（元）','状态','送达后厨','备注'],...rows.value.map(o=>[o.pickupNo,day(o.createdAt),clock(o.createdAt),tableLabel(o),o.items.map(i=>i.name+' ×'+netQty(i)).join('、'),yuan(o.totalFen),statuses[o.status],duration(o),o.remark])]
  const text=data.map(row=>row.map(x=>'"'+x.replace(/^([=+@\-\t\r])/,"'$1").replaceAll('"','""')+'"').join(',')).join('\r\n')
  download('订单.csv',new Blob(['\ufeff',text],{type:'text/csv;charset=utf-8'}))
 }

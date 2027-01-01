@@ -94,7 +94,12 @@ async function parseStream(body: ReadableStream<Uint8Array>, delta: (text: strin
     const data = value.slice(5).trim()
     if (data === '[DONE]') return true
     if (!data) return false
-    const frame = JSON.parse(data)
+    let frame: {
+      error?: unknown
+      usage?: Usage
+      choices?: { finish_reason?: string; delta?: { reasoning_content?: string; content?: string; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] } }[]
+    }
+    try { frame = JSON.parse(data) } catch { return false }
     if (frame.error) throw new ModelError()
     usage = frame.usage ?? usage
     const choice = frame.choices?.[0]

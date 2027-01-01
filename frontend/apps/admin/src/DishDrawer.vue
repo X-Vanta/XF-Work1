@@ -37,6 +37,10 @@ async function generate(){
 }
 async function save(){
  const item=clone(d.value),amount=fen(price.value)
+ const current=s.menu.dishes.find(entry=>entry.id===item.id)
+ if(current && (current.stock!==p.dish.stock || current.soldOut!==p.dish.soldOut))return notice('库存已变化，请重新打开编辑')
+ if(item.stock===0)item.soldOut=true
+ else if(p.dish.stock===0)item.soldOut=false
  item.name=item.name.trim()
  if(!item.name)return notice('请填写菜名')
  if(s.menu.dishes.some(x=>x.id!==item.id&&x.name===item.name))return notice('已经有叫这个名字的菜了')
@@ -51,7 +55,7 @@ async function save(){
  item.price=amount;item.category=category.value.name;item.unit=item.unit.trim()||'份'
  saving.value=true
  const ok=await s.save(m=>{
- if(!item.id){item.id=Math.max(22,...m.dishes.map(x=>x.id))+1;item.sort=Math.max(0,...m.dishes.map(x=>x.sort))+1;m.dishes.push(item)}
+ if(!item.id){item.id=Math.max(0,...m.dishes.map(x=>x.id))+1;item.sort=Math.max(0,...m.dishes.map(x=>x.sort))+1;m.dishes.push(item)}
  else m.dishes=m.dishes.map(x=>x.id===item.id?item:x)
  },'已保存，已同步到所有顾客')
  saving.value=false
@@ -65,6 +69,8 @@ async function save(){
 <label>菜名 *<el-input placeholder="请填写菜名" maxlength="12" v-model="d.name" show-word-limit/></label>
 <div class="grid"><label>分类 *<el-select v-model="d.categoryId"><el-option v-for="c in s.menu.categories" :key="c.id" :label="c.name" :value="c.id"/></el-select></label>
 <label>价格（元）*<el-input v-model="price" inputmode="decimal" placeholder="0–999.99"/></label>
+<label>每日限量<el-switch :model-value="d.stock!=null" active-text="按份限量" inactive-text="不限量" @change="(enabled:boolean)=>d.stock=enabled?1:null"/>
+<el-input-number v-if="d.stock!=null" v-model="d.stock" :min="0" :max="9999" :precision="0" aria-label="今日余量"/><small>今日余量为 0 时自动售罄</small></label>
 <label>单位<el-input v-model="d.unit" maxlength="4"/></label>
 <label>辣度<el-select v-model="d.spicy"><el-option v-for="v in ['不辣','微辣','中辣','可选','微辣可选','—']" :key="v" :value="v"/></el-select></label></div>
 <div class="row">标签<button v-for="v in ['店长推荐','新上']" :key="v" class="chip" :class="{selected:d.tags.includes(v)}" @click="d.tags=d.tags.includes(v)?[]:[v]">{{v}}</button></div>

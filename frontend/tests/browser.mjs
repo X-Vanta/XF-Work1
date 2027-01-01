@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs'
 const dir = 'test-results'
 mkdirSync(dir, { recursive: true })
 const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_PATH,
   args: [
     '--use-fake-ui-for-media-stream',
     '--use-fake-device-for-media-stream',
@@ -37,7 +38,7 @@ ctx.on('page', (p) => {
 })
 const p = await ctx.newPage()
 p.setDefaultTimeout(10000)
-const url = 'http://localhost:5173'
+const url = process.env.CUSTOMER_TEST_URL ?? 'http://localhost:5173'
 const shot = async (name) => {
   await p.waitForTimeout(680)
   await p.screenshot({ path: dir + '/' + name + '.png' })
@@ -55,7 +56,7 @@ const go = async (path) => {
 }
 try {
   await go('/?t=A3')
-  await check('A3 桌 · 欢迎光临')
+  await check('A3 桌 · 扫码即点，现做热食')
   await p.locator('.brand .seal').evaluate((node) => Promise.all(node.getAnimations().map((a) => a.finished)))
   await shot('welcome')
   await click('堂食')
@@ -92,20 +93,25 @@ try {
       'order:ack',
       'order:status',
       'staff:call',
+      'order:reminded',
       'queue:updated',
     ])
       window.bus.on(name, (data) => window.events.push([name, data]))
   })
   await other.evaluate(() => window.bus.updateDish(1, { price: 2000 }))
-  await click('确认下单')
-  await check('按新价格下单')
+  await check('菜品或费用有变化')
   await shot('price')
-  await click('按新价格下单')
+  await click('确认下单')
   await check('001')
   await check('已送达后厨')
   await shot('order')
-  await click('叫一下店员')
-  await check('已通知店员')
+  await click('催一下单')
+  await check('已催单 1 次')
+  await other.waitForFunction(() => window.events.some(([name]) => name === 'order:reminded'))
+  await p.reload()
+  await check('已催 ')
+  await click('叫店员')
+  await check('已叫 ')
   await other.evaluate(() =>
     window.bus.setStatus(window.events.find(([n]) => n === 'order:new')[1].orderNo, 'ready'),
   )
@@ -126,9 +132,9 @@ try {
     window.leave = window.bus.registerKds()
     return window.bus.updateDish(5, { soldOut: true })
   })
+  await check('已售罄，点此移除')
+  await p.getByRole('button', {name:/已售罄，点此移除/}).click()
   await click('确认下单')
-  await check('这几样刚刚售完')
-  await click('去掉它们，继续下单')
   await check('002')
   await p.waitForTimeout(2250)
   await check('正在送往后厨')
@@ -145,8 +151,12 @@ try {
   await p.locator('.table').click()
   await click('我的订单')
   await check('002')
-  console.log('409 price/sold-out, independent ack, queue, ready, staff, add-on, pinyin, order history OK')
+  console.log('Live price/sold-out, reminder cooldown, independent ack, queue, ready, staff, add-on, pinyin, order history OK')
   await go('/ai?debug=1')
+  await click('不要香菜')
+  await p.reload()
+  await p.getByRole('button',{name:'不要香菜',pressed:true}).waitFor()
+  await click('不要香菜')
   await check('问问小馆')
   await shot('ai')
   const send = async (q) => {
@@ -156,6 +166,7 @@ try {
   await send('两个人，一百以内，不要辣')
   await check('整套加入')
   await shot('aiSet')
+  assert.equal(await p.locator('.tool').count(),0)
   assert.equal(await p.locator('.carousel .card').count(), 4)
   await p.getByText('整套加入').click()
   await click('撤销')

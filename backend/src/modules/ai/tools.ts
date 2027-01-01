@@ -19,7 +19,7 @@ export function priced(cart: CartItem[], dishes: Dish[]) {
 }
 
 function specKeys(d: Dish) {
-  if (d.soldOut || d.specs.some(g => g.required && g.options.every(o => o.soldOut))) return []
+  if (d.soldOut || d.stock === 0 || d.specs.some(g => g.required && g.options.every(o => o.soldOut))) return []
   if (!d.specs.length) return ['default']
   let keys = ['']
   for (const [i, group] of d.specs.entries()) {
@@ -37,9 +37,10 @@ function specKeys(d: Dish) {
   return keys.filter(k => quote(d, k))
 }
 function project(d: Dish) {
-  const { id, name, category, price, spicy, soft, ingredients, allergens, unit, tags, elderDescription } = d
+  const { id, name, category, price, spicy, soft, ingredients, allergens, unit, tags, elderDescription, stock } = d
   const availableSpecKeys = specKeys(d)
   return { id, name, category, priceFen: price, spicy, soft, ingredients, allergens, unit, tags, elderDescription,
+    ...(stock !== null && stock !== undefined ? { stock } : {}),
     soldOut: !availableSpecKeys.length, availableSpecKeys, defaultSpecKey: quote(d) ? defaults(d) : availableSpecKeys[0] ?? null }
 }
 
@@ -103,15 +104,15 @@ export class Ordering {
     return findWords(s, this.words.dictionary).length ? '' : [...s].slice(0, max).join('')
   }
   private validate(d: Dish | undefined, i: z.infer<typeof item>, add: boolean): CartItem | string {
-    if (!d || d.soldOut) return '不存在、已下架或售罄'
+    if (!d || d.soldOut || d.stock === 0) return '不存在、已下架或售罄'
     const { avoid, allergy } = this.dietary
     let remark = this.clean(i.remark, 30)
     for (const food of avoid) {
       if (food === '辣') continue
       const marked = d.allergens.some(v => normalizeFood(v).includes(food))
       const contains = d.ingredients.some(v => normalizeFood(v).includes(food))
-      const garnish = food === '香菜' && d.name === '牛肉拉面' && !marked && !allergy.has(food) &&
-        [d.name, ...d.aliases].some(n => this.input.message.includes(n))
+      const named = [d.name, ...d.aliases].some(n => this.input.message.includes(n))
+      const garnish = food === '香菜' && d.category === '面食' && !marked && !allergy.has(food) && named
       if (marked || (contains && !garnish)) return '含顾客忌口/过敏原：' + food
       if ((garnish || (food === '香菜' && d.category === '面食')) && !remark.includes('不要香菜')) {
         remark = ('不要香菜 ' + remark).trim().slice(0, 30)
@@ -129,6 +130,10 @@ export class Ordering {
       if (qty > remaining) qty = remaining
       if (qty < 1) return capNotice
     } else if (qty > (add ? 20 : 10)) return '请减少份数'
+    if (d.stock !== null && d.stock !== undefined) {
+      const existingQty = add ? this.cart.filter(r => r.dishId === d.id).reduce((s, r) => s + r.qty, 0) : 0
+      if (existingQty + qty > d.stock) return '库存不足，当前剩余 ' + Math.max(0, d.stock - existingQty) + ' 份'
+    }
     const row = quote(d, key, qty, remark, true)
     if (!row) return '规格不可用'
     const choices = row.specKey.split(/[|+]/)

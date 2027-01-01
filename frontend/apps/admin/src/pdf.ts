@@ -21,14 +21,14 @@ export async function sign(id:string,name:string,code:string){
  }
  ctx.fillStyle=css('paper');ctx.fillRect(0,0,105,148)
  ctx.fillStyle=css('cinnabar');ctx.beginPath();ctx.roundRect(7,7,24,24,.8);ctx.fill()
- Array.from('巷口小馆').forEach((v,i)=>text(v,i<2?24.4:13.6,i%2?24.5:13.5,27,true,'paper-raised'))
+ Array.from(name.trim()).slice(0,4).forEach((v,i)=>text(v,i<2?24.4:13.6,i%2?24.5:13.5,27,true,'paper-raised'))
  text(id==='takeaway'?'打包':id,80,19,36,true,'ink',35)
  text(name,52.5,36,22)
  ctx.fillStyle=css('line-strong');ctx.fillRect(32.5,42,40,.3)
  ctx.fillStyle=css('paper-raised');ctx.lineWidth=.3;ctx.strokeStyle=css('line');ctx.beginPath();ctx.roundRect(23.5,46,58,58,3);ctx.fill();ctx.stroke()
  ctx.imageSmoothingEnabled=false;ctx.drawImage(image,27.5,50,50,50)
  text('微信扫一扫 · 坐下就能点',52.5,111,11,false)
- text('不知道吃什么？扫码后问问小馆',52.5,118,9,false,'ink-2')
+ text('不知道吃什么？扫码后问问'+name,52.5,118,9,false,'ink-2')
  text('— 也可以切换长辈模式，大字好认 —',52.5,128,9,false,'ink-2')
  text(label(id),52.5,139,12)
  return canvas

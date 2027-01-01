@@ -11,7 +11,8 @@ import { secureCookie } from '../config.js'
 const admin = 'role:admin', kitchen = 'role:kds', customer = 'role:customer'
 const staff = [admin, kitchen], publicMenu = [admin, customer], all = [admin, kitchen, customer]
 const rooms: Record<SocketEvent, string[]> = {
-  'order:new': staff, 'order:updated': staff, 'order:ack': staff, 'staff:call': staff, 'ai:log': [admin], 'kds:pin': [kitchen],
+  'order:new': staff, 'order:updated': staff, 'order:ack': staff, 'staff:call': staff, 'order:reminded': staff,
+  'ai:log': [admin], 'kds:pin': [kitchen],
   'menu:dish_updated': publicMenu, 'words:updated': publicMenu, 'queue:updated': publicMenu,
   'menu:reload': all, 'store:status': all, 'order:status': all, connection: [],
 }
@@ -78,7 +79,7 @@ export function socketGateway(app: FastifyInstance, auth: Auth, ack: (orderNo: s
   app.addHook('onResponse', async (req, reply) => {
     if (reply.statusCode >= 300) return
     const url = req.routeOptions.url
-    if (!url || !['/api/admin/login', '/api/kds/login', '/api/admin/logout', '/api/admin/password', '/api/kds/pin'].includes(url)) return
+    if (!url || !['/api/admin/login', '/api/kds/login', '/api/admin/logout', '/api/kds/logout', '/api/admin/password', '/api/kds/pin'].includes(url)) return
     const client = req.cookies.realtime_client
     for (const socket of io.sockets.sockets.values()) {
       const invalidate = (url === '/api/admin/password' && socket.rooms.has(admin)) ||
@@ -96,8 +97,12 @@ export function socketGateway(app: FastifyInstance, auth: Auth, ack: (orderNo: s
       const targets = rooms[event]
       if (targets.length) io.to(targets).emit(event, data)
       if (event === 'order:updated' && 'timeline' in data) {
-        const { orderNo, status, timeline, aheadCount, estimatedMinutes } = data
-        io.to(customer).emit(event, { orderNo, status, timeline, aheadCount, estimatedMinutes })
+        const { orderNo, status, timeline, aheadCount, estimatedMinutes, adjustments, totalFen, table } = data
+        const hasAdjust = Boolean(adjustments?.length)
+        io.to(customer).emit(event, {
+          orderNo, status, timeline, aheadCount, estimatedMinutes,
+          ...(hasAdjust ? { totalFen, table, adjustments } : {}),
+        })
       }
       observer?.publish(event, data)
     },

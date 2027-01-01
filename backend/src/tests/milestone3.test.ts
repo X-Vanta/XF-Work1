@@ -1,5 +1,6 @@
 import { randomUUID, createHash } from 'node:crypto'
 import { readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join, resolve, dirname } from 'node:path'
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { buildApp } from '../app.js'
@@ -14,7 +15,8 @@ import { initialMenu } from '../shared/initialMenu.js'
 import { quote, sum } from '../shared/price.js'
 import type { AiLogEntry, StreamEvent, Card } from '../shared/types.js'
 
-const root = resolve('E:/AntigravityData/.tmp'), file = join(root, 'm3-' + randomUUID() + '.db'), uploadsDir = file + '-uploads'
+const root = resolve(process.env.TEMP || process.env.TMP || tmpdir())
+const file = join(root, 'm3-' + randomUUID() + '.db'), uploadsDir = file + '-uploads'
 const secret = randomUUID(), credentials = { username: 'shop', password: randomUUID() }
 const logs: AiLogEntry[] = [], inputs: LlmInput[] = []
 const queue: (Completion | string[])[] = []

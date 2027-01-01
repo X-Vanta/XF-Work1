@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import XButton from '../components/base/XButton.vue'
 import XEmpty from '../components/base/XEmpty.vue'
 import XNoticeBar from '../components/base/XNoticeBar.vue'
 import XNavBar from '../components/base/XNavBar.vue'
@@ -9,7 +8,7 @@ import DotLeaderRow from '../components/biz/DotLeaderRow.vue'
 import ThinkingDots from '../components/biz/ThinkingDots.vue'
 
 import { ref, computed, onUnmounted, watch } from 'vue'
-import { ChevronDown, Check, Volume2, Receipt } from 'lucide-vue-next'
+import { ChevronDown, Check, Volume2, Receipt, BellRing, UserRound, Plus } from 'lucide-vue-next'
 import { useRoute } from 'vue-router'
 import { bus, spokenNo, speak, unlock, stopSpeech, lineKey, type Queue } from '@xiangkou/shared'
 import { elder, tr, clock, toast } from '../feedback'
@@ -77,28 +76,40 @@ watch(
     if (v) void refresh()
   },
 )
-function browserSpeak(content: string): boolean {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false
+const reminding = ref(false)
+const remindKey = 'remind_' + no
+const lastReminder = ref(Number(localStorage.getItem(remindKey)) || 0)
+const remaining = computed(() => Math.max(0, Math.ceil((Math.max(lastReminder.value,order.value?.lastRemindAt ?? 0) + 120000 - now.value) / 1000)))
+async function remind() {
+  const target = order.value
+  now.value = Date.now()
+  if (!target || reminding.value || remaining.value) return
+  reminding.value = true
+  if (elder.value) unlock()
+  let message = '已提醒后厨，请稍候'
   try {
-    window.speechSynthesis.cancel()
-    const utter = new SpeechSynthesisUtterance(content)
-    utter.lang = 'zh-CN'
-    utter.rate = 0.92
-    window.speechSynthesis.speak(utter)
-    return true
-  } catch {
-    return false
-  }
+    const result = await bus.remindOrder(no,target.table)
+    now.value = Date.now()
+    lastReminder.value = result.at
+    localStorage.setItem(remindKey,String(result.at))
+    if (order.value) Object.assign(order.value,{lastRemindAt:result.at,remindCount:result.count})
+  } catch (error) {
+    if (error instanceof Error && 'status' in error && error.status === 429) {
+      await refresh()
+      lastReminder.value = order.value?.lastRemindAt ?? Date.now()
+      localStorage.setItem(remindKey,String(lastReminder.value))
+    }
+    else message = error instanceof Error ? error.message : '暂时没能提醒后厨，请稍后再试'
+  } finally { reminding.value = false }
+  toast(message)
+  if (elder.value) void speak(message)
 }
 async function read(manual = false) {
   if (!order.value) return
   unlock()
   const content = tr('ui.ttsNo', { no: spokenNo(order.value.pickupNo).split('').join('、') })
   const ok = await speak(content)
-  if (!ok) {
-    const localOk = browserSpeak(content)
-    if (!localOk && manual) toast('当前设备暂无法发声，请直接看屏幕大字号')
-  }
+  if (!ok && manual) toast('当前设备暂无法发声，请直接看屏幕大字号')
 }
 watch(
   () => order.value?.status,
@@ -204,6 +215,10 @@ async function call() {
             }}
           </p>
         </div>
+        <p v-if="order.remindCount" class="muted small">已催单 {{ order.remindCount }} 次</p>
+        <div aria-live="polite" v-if="order.adjustments?.length">
+          <p v-for="entry in order.adjustments.filter(entry => ['transfer_table','refund_item'].includes(entry.type))" :key="entry.at" class="danger">{{ entry.detail }}</p>
+        </div>
         <button class="between" :aria-expanded="expanded" @click="expanded = !expanded">
           {{ tr('order.detail') }}<ChevronDown />
         </button>
@@ -229,17 +244,24 @@ async function call() {
       @action="router.replace(s.menuPath)"
     />
     <div class="foot row" v-if="order">
-      <XButton class="grow" variant="outline" :size="elder ? 'lg' : 'md'" @click="elder ? void read(true) : more()"
-        ><Volume2 v-if="elder" />{{ tr(elder ? 'order.readNo' : 'order.addMore') }}</XButton
+      <button
+        v-if="['submitted','received','cooking'].includes(order.status)"
+        class="act-card grow"
+        :class="{ disabled: !!remaining || reminding || !s.online }"
+        :disabled="!!remaining || reminding || !s.online"
+        @click="remind"
       >
-      <XButton
-        class="grow"
-        variant="outline"
-        :disabled="!!seconds"
-        :size="elder ? 'lg' : 'md'"
-        @click="call"
-        >{{ seconds ? tr('common.callStaffDone', { s: seconds }) : tr('common.callStaff') }}</XButton
-      >
+        <BellRing class="act-icon" />
+        <span class="act-label">{{ remaining ? '已催 ' + remaining + 's' : tr('order.remind') }}</span>
+      </button>
+      <button class="act-card grow" @click="elder ? void read(true) : more()">
+        <Volume2 v-if="elder" class="act-icon" /><Plus v-else class="act-icon" />
+        <span class="act-label">{{ elder ? tr('order.readNo') : '加菜' }}</span>
+      </button>
+      <button class="act-card grow" :disabled="!!seconds" @click="call">
+        <UserRound class="act-icon" />
+        <span class="act-label">{{ seconds ? '已叫 ' + seconds + 's' : '叫店员' }}</span>
+      </button>
     </div>
     <button class="full ready center" v-if="overlay && order" @click="overlay = false">
       <Seal variant="stamp" :size="120" :text="tr('order.stampReady')" />
@@ -275,6 +297,42 @@ h1.num,
 .elder .foot button {
   width: 100%;
 }
+.foot .act-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-1);
+  min-height: 56px;
+  padding: var(--sp-2) var(--sp-1);
+  border: var(--border);
+  border-radius: var(--r-md);
+  background: var(--c-surface);
+  white-space: nowrap;
+  line-height: 1.2;
+}
+.foot .act-card.disabled {
+  color: var(--c-disabled-text);
+}
+.act-icon {
+  width: 20px;
+  height: 20px;
+}
+.act-label {
+  font-size: var(--tiny);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.elder .foot .act-card {
+  flex-direction: row;
+  gap: var(--sp-2);
+  min-height: var(--btn-h-lg);
+}
+.elder .act-label {
+  font-size: var(--small);
+}
 .ready .seal {
   color: var(--jade);
 }
@@ -291,7 +349,7 @@ h1.num,
   display: inline-block;
   padding: var(--sp-1) var(--sp-4);
   border-radius: var(--r-pill);
-  background: var(--paper-2);
+  background: var(--paper-sunken);
   border: var(--hairline);
   font-size: var(--small);
   color: var(--ink-2);

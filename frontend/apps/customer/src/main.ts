@@ -29,7 +29,11 @@ function leaveSplash(name: string) {
   const splash = document.getElementById('splash')
   if (!splash || splash.classList.contains('is-leaving')) return
   const title = document.getElementById('splash-name')
-  if (title && name) title.textContent = name
+  if (title && name) {
+    title.textContent = name
+    const chars = Array.from(name)
+    splash.querySelectorAll('svg text').forEach((node,index) => { node.textContent = chars[index] ?? '' })
+  }
   splash.classList.add('is-leaving')
   window.setTimeout(() => splash.remove(), 320)
 }

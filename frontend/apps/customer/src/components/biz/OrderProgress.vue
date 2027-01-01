@@ -17,7 +17,7 @@ const current = computed(() =>
     <div
       v-for="(step, i) in steps"
       :key="step.key"
-      :class="{ past: i <= current, active: i === Math.max(0, current) }"
+      :class="{ past: i <= current, active: i === Math.max(0, current), cooking: step.key === 'cooking' && order.status === 'cooking' }"
     >
       <i />
       <p>{{ tr(step.label) }}</p>
@@ -66,6 +66,36 @@ i {
   border-color: var(--jade);
   background: var(--jade-soft);
   animation: pulse 2s infinite;
+}
+/* 制作中步骤冒一缕热气 */
+.progress > div.active.cooking i {
+  position: relative;
+}
+.progress > div.active.cooking::after {
+  content: '';
+  position: absolute;
+  top: -14px;
+  left: 50%;
+  width: 12px;
+  height: 14px;
+  transform: translateX(-50%);
+  background:
+    linear-gradient(to top, var(--steam-soft), transparent) left 2px bottom / 2px 12px no-repeat,
+    linear-gradient(to top, var(--steam-soft), transparent) left 6px bottom / 2px 14px no-repeat;
+  animation: steam-rise 2.4s ease-in-out infinite;
+}
+@keyframes steam-rise {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) translateY(4px) scaleY(0.6);
+  }
+  40% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-10px) scaleY(1.1);
+  }
 }
 .past.active i {
   background: var(--jade);

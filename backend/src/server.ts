@@ -11,7 +11,8 @@ try {
     await stop()
     throw error
   }
-} catch {
-  console.error('服务启动失败，请检查端口、数据库路径、APP_SECRET 和门店初始化配置')
+} catch (error) {
+  const detail = error instanceof Error ? error.message : String(error)
+  console.error('服务启动失败，请检查端口、数据库路径、APP_SECRET 和门店初始化配置：' + detail)
   process.exitCode = 1
 }

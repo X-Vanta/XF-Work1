@@ -7,10 +7,12 @@ import ModeSwitch from '../components/biz/ModeSwitch.vue'
 import { ref, onMounted, computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { ShoppingBag, Utensils, Eye, ChevronRight } from 'lucide-vue-next'
-import type { DineType } from '@xiangkou/shared'
+import type { DineType, TextKey } from '@xiangkou/shared'
 import { useShop } from '../store'
 import { router, showSheet } from '../router'
 import { tr, elder } from '../feedback'
+import PulseBar from '../components/biz/PulseBar.vue'
+import HotRail from '../components/biz/HotRail.vue'
 const s = useShop(),
   route = useRoute(),
   rawQueryTable = Array.isArray(route.query.table) ? route.query.table[0] : route.query.table,
@@ -31,6 +33,11 @@ const ongoing = computed(() =>
       !['done', 'cancelled'].includes(o.status),
   ),
 )
+// V4：按时段的老店员招呼，凌晨归到夜深档
+const hour = new Date().getHours()
+const greetKey: TextKey =
+  hour < 11 ? 'welcome.greetMorning' : hour < 14 ? 'welcome.greetNoon' : hour < 17 ? 'welcome.greetAfternoon' : hour < 22 ? 'welcome.greetEvening' : 'welcome.greetNight'
+const greet = computed(() => tr(greetKey))
 onMounted(async () => {
   await s.ready
   checking.value = false
@@ -67,12 +74,14 @@ function enter(type: DineType, large = false) {
 <template>
   <section class="welcome scroll tc stack">
     <div class="brand">
-      <Seal />
+      <Seal :text="s.shop.name" :size="elder ? 88 : 68" />
       <h1>{{ s.shop.name }}</h1>
+      <p class="greet serif">{{ greet }}</p>
       <div class="status-pill center small" :class="{ closed: !s.shop.open }">
         <span class="status-dot" aria-hidden="true"></span>
         <span>{{ s.shop.open ? '正在营业 · ' + s.shop.openTime + '–' + s.shop.closeTime : '已打烊 · ' + s.shop.openTime + '–' + s.shop.closeTime }}</span>
       </div>
+      <PulseBar v-if="s.shop.open" class="welcome-pulse" />
       <div class="welcome-note">
         <XSkeleton v-if="checking" single />
         <p v-else-if="table" class="table-badge">{{ table }} 桌 · 扫码即点，现做热食</p>
@@ -85,6 +94,7 @@ function enter(type: DineType, large = false) {
           进行中订单 {{ ongoing.pickupNo }} 号 · 点此查看进度
         </button></XNoticeBar
       >
+      <HotRail v-if="s.shop.open && !elder" auto-scroll />
       <div class="choices" role="radiogroup" :aria-label="tr('ui.method')">
         <button
           class="card choice"
@@ -95,7 +105,9 @@ function enter(type: DineType, large = false) {
           :disabled="checking || !s.shop.open || s.error"
           @click="enter(type)"
         >
-          <component :is="type === 'dine_in' ? Utensils : ShoppingBag" />
+          <span class="choice-visual" :class="{ 'has-steam': type === 'dine_in' }"
+            ><component :is="type === 'dine_in' ? Utensils : ShoppingBag" /></span
+          >
           <h2>{{ tr(type === 'dine_in' ? 'welcome.dineIn' : 'welcome.takeaway') }}</h2>
           <small v-if="!elder">{{
             tr(type === 'dine_in' ? 'welcome.dineInSub' : 'welcome.takeawaySub')
@@ -135,9 +147,9 @@ function enter(type: DineType, large = false) {
 </template>
 <style scoped>
 .welcome {
-  justify-content: center;
-  gap: var(--sp-7);
-  padding: clamp(32px, 8vh, 72px) var(--page-x) calc(var(--safe) + var(--sp-5));
+  justify-content: flex-start;
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--page-x) calc(var(--safe) + var(--sp-4));
 }
 .brand {
   display: flex;
@@ -151,7 +163,7 @@ function enter(type: DineType, large = false) {
 h1 {
   font-size: var(--fs-display);
   letter-spacing: 0.08em;
-  margin: var(--sp-4) 0 var(--sp-2);
+  margin: var(--sp-2) 0 var(--sp-1);
 }
 .status-pill {
   gap: var(--sp-2);
@@ -159,10 +171,10 @@ h1 {
   border-radius: var(--r-pill);
   background: var(--jade-soft);
   color: var(--jade);
-  margin-bottom: var(--sp-3);
+  margin: var(--sp-1) 0;
 }
 .status-pill.closed {
-  background: var(--paper-2);
+  background: var(--paper-sunken);
   color: var(--ink-3);
 }
 .status-dot {
@@ -171,12 +183,21 @@ h1 {
   border-radius: 50%;
   background: currentColor;
 }
+.greet {
+  font-size: var(--fs-body);
+  color: var(--ink-2);
+  margin: 0 0 var(--sp-1);
+}
+.welcome-pulse {
+  margin-top: 2px;
+}
 .welcome-note {
-  min-height: 28px;
+  min-height: 26px;
+  margin-top: var(--sp-1);
 }
 .table-badge {
   display: inline-block;
-  padding: var(--sp-1) var(--sp-4);
+  padding: 2px var(--sp-4);
   border: 1px solid var(--cinnabar);
   border-radius: var(--r-pill);
   background: var(--cinnabar-soft);
@@ -184,7 +205,7 @@ h1 {
   font-size: var(--small);
 }
 .actions {
-  gap: var(--sp-4);
+  gap: var(--sp-3);
   animation: rise var(--dur-slow) var(--ease-out) 80ms both;
 }
 .choices {
@@ -196,7 +217,8 @@ h1 {
   grid-template-columns: 1fr;
 }
 .choices .choice {
-  height: 124px;
+  height: 108px;
+  padding-top: var(--sp-2);
   transition: border-color 150ms, background 150ms, transform 120ms;
 }
 .choices .choice[aria-checked='true'],
@@ -209,15 +231,42 @@ h1 {
   background: var(--c-disabled-bg);
 }
 .choices svg.lucide {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
+}
+.choice-visual {
+  position: relative;
+  display: inline-grid;
+  place-content: center;
+  width: 30px;
+  height: 30px;
+  overflow: visible;
+}
+.choice-visual.has-steam::before,
+.choice-visual.has-steam::after {
+  content: '';
+  position: absolute;
+  top: -11px;
+  width: 2px;
+  height: 9px;
+  border-radius: 2px;
+  background: linear-gradient(to top, var(--steam-soft), transparent);
+  animation: steam-rise 2.8s ease-in-out infinite;
+  pointer-events: none;
+}
+.choice-visual.has-steam::before {
+  left: 10px;
+}
+.choice-visual.has-steam::after {
+  left: 18px;
+  animation-delay: 1.3s;
 }
 .choices h2 {
-  margin: var(--sp-2) 0 var(--sp-1);
+  margin: var(--sp-1) 0 2px;
 }
 .elder-card {
   width: 100%;
-  padding: var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
   text-align: left;
   border: 1px solid var(--line-strong);
   transition: border-color 150ms, background 150ms;
@@ -227,10 +276,10 @@ h1 {
   background: var(--cinnabar-soft);
 }
 .elder-icon {
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
-  background: var(--paper-2);
+  background: var(--paper-sunken);
   color: var(--cinnabar);
   flex: none;
 }
@@ -244,7 +293,7 @@ h1 {
   font-size: var(--fs-body-l);
 }
 .foot-note {
-  margin-top: var(--sp-2);
+  margin-top: var(--sp-1);
 }
 @keyframes appear {
   from {
